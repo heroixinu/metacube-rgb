@@ -2,7 +2,7 @@
 # Managed by metacube-rgb-dkms installer
 set -Eeuo pipefail
 PKG=metacube-ambient
-VER=2.3.0
+VER=2.4.0
 MODULE=metacube_ambient
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MARKER='Managed by metacube-rgb-dkms installer'
@@ -52,7 +52,7 @@ if [[ -d "$SRC" ]] && cmp -s "$HERE/driver/dkms.conf" "$SRC/dkms.conf"; then
   rmdir "$SRC" 2>/dev/null || echo "Local edits preserved in $SRC"
 fi
 if [[ "$PURGE" == 1 ]]; then
-  rm -f /etc/metacube-rgb.conf /etc/metacube-rgb/web.token /var/lib/metacube-rgb/presets.json
+  rm -f /etc/metacube-rgb.conf /etc/metacube-rgb/web.token /var/lib/metacube-rgb/presets.json /var/lib/metacube-rgb/settings.json /var/lib/metacube-rgb/rgb-history.json /var/lib/metacube-rgb/boot.conf
   rmdir /etc/metacube-rgb /var/lib/metacube-rgb 2>/dev/null || true
 else
   echo 'Preserved Web authentication token, 5 presets and boot lighting configuration.'

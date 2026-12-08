@@ -30,10 +30,10 @@
 #define OP_GET 0xfa
 #define OP_SET 0xfb
 
-/* Load with allow_writes=1 only after read-back validation. */
-static bool allow_writes;
-module_param(allow_writes, bool, 0444);
-MODULE_PARM_DESC(allow_writes, "Opt in to ambient-light writes (default false)");
+/* Load with allow_writes=1 by default; root/Web UI can toggle via sysfs. */
+static bool allow_writes = true;
+module_param(allow_writes, bool, 0644);
+MODULE_PARM_DESC(allow_writes, "Allow ambient-light, performance profile and button LED writes (default true)");
 
 /* Legacy module option, retained for existing modprobe configurations.
  * OEM Windows profile (0x08) and button LED (0x19) require only the same
@@ -373,7 +373,7 @@ static ssize_t ambient_apply_store(struct device *dev,
             goto out;
     }
     if (nums[0] < 2 || nums[0] > 5 || nums[1] > 255 ||
-        nums[2] > 255 || nums[3] > 1 || nums[4] > 11 || nums[5] > 1) {
+        nums[2] > 10 || nums[3] > 1 || nums[4] > 11 || nums[5] > 1) {
         ret = -EINVAL;
         goto out;
     }
@@ -646,5 +646,5 @@ module_wmi_driver(metacube_ambient_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("MetaCube OEM WMI controller: ambient RGB, OEM performance modes and button lighting");
-MODULE_VERSION("2.3.1");
+MODULE_VERSION("2.4.0");
 MODULE_AUTHOR("OpenAI ChatGPT (reverse engineering aid)");

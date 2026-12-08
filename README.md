@@ -1,3 +1,18 @@
+# v2.5.0 — OEM IL audit, trimmed startup variables & Web configuration center
+
+Following a full IL disassembly cross-check against the original Windows `ControlCenter.exe` (`玄机中枢.dll` v1.0.4 and `ControlCenterService.exe`; see [OEM Audit Report v2.5](docs/OEM_AUDIT_V25.md)):
+
+- **Trimmed startup & environment variables**: Removed `METACUBE_WEB_*`, `/etc/default/metacube-rgb-web`, `METACUBE_LOCK_SPEED_CUSTOMIZATION`, `METACUBE_EXPERIMENTAL_OEM_READS`, `--token-file`, and `--enable-platform-writes`.
+- **Web Configuration Center (`系统配置`)**: Exposes runtime settings in the Web UI, backed by `/var/lib/metacube-rgb/settings.json` (`0600`) and `metacube-rgb config`:
+  - Global firmware write toggle (live-syncs kernel `allow_writes` `0644` sysfs parameter)
+  - Safe speed=2 lock toggle, experimental keyboard WMI read toggle, and Turbo `NeverTips` preference
+  - Web bind IPv4 host and port settings + reset to defaults
+  - Boot restore config save/apply (matching `ControlCenterService.exe` parity for both `0x0F` ambient RGB and `0x19` button light)
+  - Recent 10 pre-write RGB snapshots viewer and one-click restore
+- **Kernel driver `2.4.0`**: Enforces genuine OEM `0..10` speed limit in `ambient_apply_store`, defaults `allow_writes=1` with `0644` sysfs mutability, and removes redundant button-light confirmation prompts in the UI.
+
+---
+
 # v2.4.7 — OEM Turbo prompt preference
 
 The Turbo confirmation dialog now supports a browser-local “do not ask again” preference, matching the Windows OEM `NeverTips` workflow. The Performance page offers a checkbox to restore confirmations at any time. AC-online validation remains unconditional on both browser and firmware paths; Quiet, Balanced and button brightness are unchanged. No DKMS update is required (`bash install.sh --web-only`). Other unverified OEM feature proposals are out of the default scope.

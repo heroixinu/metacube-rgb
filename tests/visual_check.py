@@ -5,7 +5,7 @@ base=Path(__file__).parents[1]
 tokenfile=Path(tempfile.gettempdir())/'metacube_demo_token_qa'
 tokenfile.write_text('q'*48+'\n');tokenfile.chmod(0o600)
 env=os.environ.copy();env['PYTHONPATH']=str(base)
-p=subprocess.Popen([sys.executable,'-m','metacube_rgb.cli','web','--demo','--port','18676','--token-file',str(tokenfile)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+p=subprocess.Popen([sys.executable,'-m','metacube_rgb.cli','web','--demo','--port','18676','--show-token'],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
 try:
     time.sleep(.6)
     with sync_playwright() as pl:

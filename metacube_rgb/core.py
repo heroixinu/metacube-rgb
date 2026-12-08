@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import configparser
 from datetime import datetime, timezone
+import ipaddress
 import uuid
-import hmac
 import json
 import os
 from pathlib import Path
@@ -19,9 +19,28 @@ from typing import Any
 GUID = 'B60BFB48-3E5B-49E4-A0E9-8CFFE1B3434B'
 WMI_DIR = Path('/sys/bus/wmi/devices') / GUID
 MODULE_DIR = Path('/sys/module/metacube_ambient/parameters')
-CONFIG = Path('/etc/metacube-rgb.conf')
+BOOT_CONFIG = Path('/var/lib/metacube-rgb/boot.conf')
+LEGACY_CONFIG = Path('/etc/metacube-rgb.conf')
+CONFIG = BOOT_CONFIG
 PRESETS = Path('/var/lib/metacube-rgb/presets.json')
 RGB_HISTORY = Path('/var/lib/metacube-rgb/rgb-history.json')
+SETTINGS = Path('/var/lib/metacube-rgb/settings.json')
+DEFAULT_SETTINGS: dict[str, Any] = {
+    'web_host': '0.0.0.0',
+    'web_port': 8765,
+    'firmware_writes': True,
+    'lock_speed_to_safe': False,
+    'experimental_oem_reads': False,
+    'turbo_never_tips': False,
+    'boot_restore_include_button': True,
+}
+BOOL_SETTING_KEYS = (
+    'firmware_writes',
+    'lock_speed_to_safe',
+    'experimental_oem_reads',
+    'turbo_never_tips',
+    'boot_restore_include_button',
+)
 MODES = {'breath': 2, 'steady': 3, 'spin': 4, 'off': 5}
 REV_MODES = {v: k for k, v in MODES.items()}
 PERFORMANCE_MODES = {'turbo': 0, 'balanced': 1, 'quiet': 2}
@@ -44,15 +63,10 @@ LOCK = threading.RLock()
 # The OEM Windows program exposes integer speed 0..10. Speed 2 has been
 # physically validated on this HPT machine; the other values have NOT been
 # verified and a previous out-of-range speed test left LEDs dark until AC reset.
-# Default to the OEM range but allow local administrators to opt back into the
-# conservative lock using METACUBE_LOCK_SPEED_CUSTOMIZATION=1.
+# Default to the OEM range; administrators can toggle lock_speed_to_safe in
+# persistent Settings (Web UI or `metacube-rgb config`).
 SAFE_RGB_SPEED = 2
 UNSAFE_OEM_READS = {'keyboard_mode', 'keyboard_brightness'}
-
-
-def experimental_rgb_enabled() -> bool:
-    """Whether speed customization is permitted (default yes; opt-out lock)."""
-    return os.environ.get('METACUBE_LOCK_SPEED_CUSTOMIZATION') != '1'
 
 
 def rgb_experimental_reasons(target: dict) -> list[str]:
@@ -61,12 +75,12 @@ def rgb_experimental_reasons(target: dict) -> list[str]:
             if target['speed'] != SAFE_RGB_SPEED else [])
 
 
-def enforce_rgb_safety(target: dict):
+def enforce_rgb_safety(target: dict, speed_customization_enabled: bool = True):
     reasons = rgb_experimental_reasons(target)
-    if reasons and not experimental_rgb_enabled():
+    if reasons and not speed_customization_enabled:
         raise MetaCubeError(
             'Custom RGB animation speed is locked by the administrator: ' +
-            ', '.join(reasons) + '. Remove METACUBE_LOCK_SPEED_CUSTOMIZATION=1 '
+            ', '.join(reasons) + '. Disable lock_speed_to_safe in settings '
             'or use speed=2.'
         )
     return reasons
@@ -159,7 +173,8 @@ def _atomic_write(path: Path, content: str, mode=0o600):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix='.metacube-', dir=path.parent)
     try:
-        os.fchmod(fd, mode)
+        if hasattr(os, 'fchmod'):
+            os.fchmod(fd, mode)
         with os.fdopen(fd, 'w', encoding='utf-8') as fh:
             fh.write(content)
             fh.flush()
@@ -168,6 +183,80 @@ def _atomic_write(path: Path, content: str, mode=0o600):
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _validate_settings_changes(changes: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(changes, dict):
+        raise MetaCubeError('Settings payload must be an object')
+    unknown = set(changes) - set(DEFAULT_SETTINGS)
+    if unknown:
+        raise MetaCubeError(f'Unknown setting keys: {sorted(unknown)}')
+    validated: dict[str, Any] = {}
+    if 'web_host' in changes:
+        raw_host = changes['web_host']
+        if not isinstance(raw_host, str):
+            raise MetaCubeError('web_host must be an IPv4 address or localhost')
+        host = raw_host.strip()
+        if host != 'localhost':
+            try:
+                host = str(ipaddress.IPv4Address(host))
+            except ipaddress.AddressValueError:
+                raise MetaCubeError('web_host must be a valid IPv4 address or localhost') from None
+        validated['web_host'] = host
+    if 'web_port' in changes:
+        validated['web_port'] = number(changes['web_port'], 1, 65535, 'web_port')
+    for key in BOOL_SETTING_KEYS:
+        if key in changes:
+            val = changes[key]
+            if not isinstance(val, bool):
+                raise MetaCubeError(f'{key} must be a boolean')
+            validated[key] = val
+    return validated
+
+
+class Settings:
+    """Persistent Web/CLI/runtime preferences, replacing scattered env vars."""
+    def __init__(self, path: Path = SETTINGS):
+        self.path = Path(path)
+
+    def read(self) -> dict[str, Any]:
+        if not self.path.exists():
+            return dict(DEFAULT_SETTINGS)
+        try:
+            if self.path.stat().st_size > 65536:
+                raise MetaCubeError('Settings file exceeds safe size limit')
+            data = json.loads(self.path.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            raise MetaCubeError(f'Settings cannot be read: {exc}') from exc
+        if (not isinstance(data, dict) or data.get('version') != 1
+                or not isinstance(data.get('settings'), dict)):
+            raise MetaCubeError('Invalid settings file format')
+        validated = _validate_settings_changes(data['settings'])
+        return {**DEFAULT_SETTINGS, **validated}
+
+    def get(self, key: str) -> Any:
+        if key not in DEFAULT_SETTINGS:
+            raise MetaCubeError(f'Unknown setting key: {key}')
+        return self.read()[key]
+
+    def update(self, changes: dict[str, Any]) -> dict[str, Any]:
+        validated = _validate_settings_changes(changes)
+        with LOCK:
+            merged = {**self.read(), **validated}
+            _atomic_write(
+                self.path,
+                json.dumps({'version': 1, 'settings': merged}, ensure_ascii=False, indent=2) + '\n',
+            )
+            return merged
+
+    def reset(self) -> dict[str, Any]:
+        with LOCK:
+            defaults = dict(DEFAULT_SETTINGS)
+            _atomic_write(
+                self.path,
+                json.dumps({'version': 1, 'settings': defaults}, ensure_ascii=False, indent=2) + '\n',
+            )
+            return defaults
 
 
 class RgbHistory:
@@ -219,13 +308,17 @@ class RgbHistory:
 class Device:
     def __init__(self, wmi_dir: Path = WMI_DIR, module_dir: Path = MODULE_DIR,
                  power_root: Path = Path('/sys/class/power_supply'),
-                 history_path: Path | None = None):
+                 history_path: Path | None = None,
+                 settings: Settings | None = None):
         self.wmi_dir = Path(wmi_dir)
         self.module_dir = Path(module_dir)
-        # Unit-test/fake WMI roots must never touch host backup files.
+        # Unit-test/fake WMI roots must never touch host backup or settings files.
         self.rgb_history = RgbHistory(history_path or
                                       (RGB_HISTORY if self.wmi_dir == WMI_DIR
                                        else self.wmi_dir.parent/'rgb-history.json'))
+        self.settings = settings or Settings(
+            SETTINGS if self.wmi_dir == WMI_DIR
+            else self.wmi_dir.parent/'settings.json')
         self.power_root = Path(power_root)
         self._fan_oem_probe_failed = False  # avoid repeated unsupported ACPI calls
         self._fan_generic_probe_failed = False
@@ -248,6 +341,28 @@ class Device:
         except OSError:
             return False
 
+    def kernel_writable(self) -> bool:
+        return self.flag('allow_writes')
+
+    def kernel_writable_mutable(self) -> bool:
+        param = self.module_dir / 'allow_writes'
+        return param.is_file() and os.access(param, os.W_OK)
+
+    def set_kernel_writable(self, enabled: bool) -> bool:
+        if not self.kernel_writable_mutable():
+            return False
+        try:
+            (self.module_dir / 'allow_writes').write_text('1\n' if enabled else '0\n', encoding='ascii')
+            return True
+        except OSError:
+            return False
+
+    def writes_enabled(self) -> bool:
+        return self.kernel_writable() and bool(self.settings.get('firmware_writes'))
+
+    def speed_customization_enabled(self) -> bool:
+        return not bool(self.settings.get('lock_speed_to_safe'))
+
     def state(self) -> dict:
         raw = self._read('ambient_raw')
         if not RAW.fullmatch(raw):
@@ -258,6 +373,8 @@ class Device:
         n = data[5]
         if n > 6:
             raise MetaCubeError(f'Unexpected RGB color count: {n}')
+        writable = self.writes_enabled()
+        speed_ok = self.speed_customization_enabled()
         return {
             'mode': REV_MODES.get(data[4], 'unknown'),
             'mode_number': data[4],
@@ -269,11 +386,12 @@ class Device:
             'direction': data[26],
             'cycle': data[27],
             'transition': data[28],
-            'writable': self.flag('allow_writes'),
-            'platform_writable': self.flag('allow_writes'),
+            'writable': writable,
+            'platform_writable': writable,
+            'kernel_writable': self.kernel_writable(),
             'extended': (self.wmi_dir / 'ambient_apply').exists(),
-            'rgb_experimental_enabled': experimental_rgb_enabled(),
-            'speed_customization_enabled': experimental_rgb_enabled(),
+            'rgb_experimental_enabled': speed_ok,
+            'speed_customization_enabled': speed_ok,
             'raw': raw.lower(),
         }
 
@@ -283,11 +401,13 @@ class Device:
             if expected_raw is not None and before['raw'] != expected_raw:
                 raise MetaCubeConflict('Firmware RGB settings changed after editing began. Refresh before applying.')
             if not before['writable']:
-                raise MetaCubeError('The WMI driver is read-only (allow_writes=N)')
+                if not self.kernel_writable():
+                    raise MetaCubeError('The WMI driver is read-only (allow_writes=N)')
+                raise MetaCubeError('Firmware writes are disabled in settings (firmware_writes=false)')
             target = normalize_lighting(changes, before)
             if all(target[k] == before[k] for k in target):
                 return before
-            enforce_rgb_safety(target)
+            enforce_rgb_safety(target, speed_customization_enabled=self.speed_customization_enabled())
             # Reject unsupported driver capabilities before changing history.
             if not before['extended'] and (
                     target['speed'] != before['speed'] or
@@ -389,8 +509,8 @@ class Device:
             for name in names:
                 if name not in OEM_READS:
                     raise MetaCubeError('Unknown OEM diagnostic')
-                if name in UNSAFE_OEM_READS and os.environ.get('METACUBE_EXPERIMENTAL_OEM_READS') != '1':
-                    result[name] = {'unsupported': True, 'reason': 'Firmware ACPI AE_NOT_FOUND observed for OEM RGB diagnostics; read disabled by default'}
+                if name in UNSAFE_OEM_READS and not self.settings.get('experimental_oem_reads'):
+                    result[name] = {'unsupported': True, 'reason': 'Firmware ACPI AE_NOT_FOUND observed for OEM RGB diagnostics; enable experimental_oem_reads in settings to probe'}
                     continue
                 attr, mapping = OEM_READS[name]
                 try:
@@ -439,7 +559,7 @@ class Device:
         profile = self.read_oem(['system_mode'])['system_mode']
         ac = self.ac_status()
         return {'profile':profile, 'power':ac,
-                'write_enabled':self.flag('allow_writes'),
+                'write_enabled':self.writes_enabled(),
                 'available_modes':PERFORMANCE_MODES,
                 'turbo_available': ac['ac_online'] is True,
                 'manual_fan_speed_supported':False}
@@ -451,8 +571,10 @@ class Device:
             raise MetaCubeError('Only OEM system mode and button brightness are writable')
         attr, maximum = mapping[control]
         val = number(value, 0, maximum, control)
-        if not self.flag('allow_writes'):
-            raise MetaCubeError('Firmware writes are disabled (allow_writes=N)')
+        if not self.writes_enabled():
+            if not self.kernel_writable():
+                raise MetaCubeError('Firmware writes are disabled (allow_writes=N)')
+            raise MetaCubeError('Firmware writes are disabled in settings (firmware_writes=false)')
         with LOCK:
             if control == 'system_mode' and val == PERFORMANCE_MODES['turbo']:
                 if self.ac_status()['ac_online'] is not True:
@@ -547,27 +669,58 @@ class Presets:
         return normalize_lighting(found['lighting'])
 
 
-def read_boot_config(path: Path = CONFIG) -> dict:
-    if not path.is_file():
-        raise MetaCubeError(f'Boot preset not found: {path}')
+def _resolve_boot_config_path(path: Path | None = None) -> Path | None:
+    if path is not None:
+        p = Path(path)
+        return p if p.is_file() else None
+    if BOOT_CONFIG.is_file():
+        return BOOT_CONFIG
+    if LEGACY_CONFIG.is_file():
+        return LEGACY_CONFIG
+    return None
+
+
+def read_boot_config_full(path: Path | None = None) -> dict[str, Any]:
+    resolved = _resolve_boot_config_path(path)
+    if resolved is None:
+        return {'exists': False, 'path': None, 'lighting': None, 'button_brightness': None}
     config = configparser.ConfigParser(interpolation=None)
-    config.read(path, encoding='utf-8')
+    config.read(resolved, encoding='utf-8')
     if not config.has_section('lighting'):
         raise MetaCubeError('Missing [lighting] section')
     sect = config['lighting']
     params = {'mode': sect.get('mode', 'breath'),
-              'colors': [x for x in sect.get('colors', sect.get('color','50DCFA')).split(',')],
-              'brightness': sect.get('brightness','160'),
-              'speed': sect.get('speed','2'),
-              'direction': sect.get('direction','0'),
-              'cycle': sect.get('cycle','0'),
-              'transition': sect.get('transition','0')}
-    return normalize_lighting(params)
+              'colors': [x for x in sect.get('colors', sect.get('color', '50DCFA')).split(',')],
+              'brightness': sect.get('brightness', '160'),
+              'speed': sect.get('speed', '2'),
+              'direction': sect.get('direction', '0'),
+              'cycle': sect.get('cycle', '0'),
+              'transition': sect.get('transition', '0')}
+    lighting = normalize_lighting(params)
+    button_brightness = None
+    if config.has_section('platform') and config.has_option('platform', 'button_brightness'):
+        button_brightness = number(config['platform'].get('button_brightness'), 0, 3, 'button_brightness')
+    return {
+        'exists': True,
+        'path': str(resolved),
+        'lighting': lighting,
+        'button_brightness': button_brightness,
+    }
 
 
-def save_boot_config(device: Device, path: Path = CONFIG):
-    if os.geteuid() != 0:
+def read_boot_config(path: Path | None = None) -> dict:
+    resolved = _resolve_boot_config_path(path)
+    if resolved is None:
+        target = Path(path) if path is not None else BOOT_CONFIG
+        raise MetaCubeError(f'Boot preset not found: {target}')
+    return read_boot_config_full(resolved)['lighting']
+
+
+def save_boot_config(device: Device, path: Path | None = None,
+                     include_button: bool | None = None) -> Path:
+    if hasattr(os, 'geteuid') and os.geteuid() != 0:
         raise MetaCubeError('Saving the boot preset requires root')
+    target = Path(path) if path is not None else BOOT_CONFIG
     state = device.state()
     if state['mode'] not in MODES or not state['colors']:
         raise MetaCubeError('Cannot save unknown mode or empty color list')
@@ -579,5 +732,23 @@ def save_boot_config(device: Device, path: Path = CONFIG):
                f'direction = {state["direction"]}\n'
                f'cycle = {state["cycle"]}\n'
                f'transition = {state["transition"]}\n')
-    _atomic_write(path, content)
-    return path
+    want_button = (bool(device.settings.get('boot_restore_include_button'))
+                   if include_button is None else bool(include_button))
+    if want_button:
+        btn = device.read_oem(['button_brightness']).get('button_brightness', {})
+        if not btn.get('unsupported') and isinstance(btn.get('value'), int) and 0 <= btn['value'] <= 3:
+            content += f'\n[platform]\nbutton_brightness = {btn["value"]}\n'
+    _atomic_write(target, content)
+    return target
+
+
+def apply_boot_config(device: Device, path: Path | None = None) -> dict[str, Any]:
+    cfg = read_boot_config_full(path)
+    if not cfg['exists']:
+        target = Path(path) if path is not None else BOOT_CONFIG
+        raise MetaCubeError(f'Boot preset not found: {target}')
+    lighting = device.lighting(cfg['lighting'])
+    button_result = None
+    if cfg['button_brightness'] is not None:
+        button_result = device.platform('button_brightness', cfg['button_brightness'])
+    return {'lighting': lighting, 'button_brightness': button_result}

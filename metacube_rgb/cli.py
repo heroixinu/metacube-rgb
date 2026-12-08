@@ -6,12 +6,22 @@ import os
 from pathlib import Path
 import sys
 from .core import (Device, MODES, PERFORMANCE_MODES, MetaCubeError,
-                   Presets, read_boot_config, save_boot_config,
+                   Presets, DEFAULT_SETTINGS, BOOL_SETTING_KEYS,
+                   read_boot_config_full, save_boot_config, apply_boot_config,
                    normalize_lighting, build_ambient_set_packet, _atomic_write,
-                   rgb_experimental_reasons, experimental_rgb_enabled)
+                   rgb_experimental_reasons)
 from .web import DEFAULT_TOKEN, serve
 from .templates import system_templates, system_template
 from .webctl import manage_web_service
+
+
+def _parse_bool_cli(raw: str) -> bool:
+    low = raw.strip().lower()
+    if low in ('1', 'true', 'yes', 'on'):
+        return True
+    if low in ('0', 'false', 'no', 'off'):
+        return False
+    raise MetaCubeError(f'Invalid boolean value: {raw} (use true/false)')
 
 
 def main(argv=None):
@@ -50,16 +60,24 @@ def main(argv=None):
     sub.add_parser('history',help='List 10 most recent RGB pre-write backups')
     restore_cmd=sub.add_parser('restore',help='Restore previous RGB settings via validated WMI fields')
     restore_cmd.add_argument('index',nargs='?',type=int,default=1,help='History item (1 = most recent)')
-    sub.add_parser('save',help='Save boot restore configuration')
+    save_cmd=sub.add_parser('save',help='Save boot restore configuration')
+    save_cmd.add_argument('--no-button',action='store_true',help='Do not include button LED brightness')
     apply_cmd=sub.add_parser('apply',help='Apply saved boot restore configuration')
     apply_cmd.add_argument('--dry-run',action='store_true')
+    cfg_cmd=sub.add_parser('config',help='Inspect or update persistent runtime settings')
+    cfg_sub=cfg_cmd.add_subparsers(dest='config_action')
+    cfg_sub.add_parser('show',help='Print current settings as JSON')
+    cfg_set=cfg_sub.add_parser('set',help='Update a persistent setting')
+    cfg_set.add_argument('key',choices=tuple(DEFAULT_SETTINGS))
+    cfg_set.add_argument('value')
+    cfg_sub.add_parser('reset',help='Reset all settings to defaults')
     web=sub.add_parser('web',help='Run Web UI foreground or manage its systemd background service')
     web.add_argument('operation',nargs='?',choices=('start','stop','restart','status'),
                      help='start/stop/restart/status for systemd background service; omit to run foreground')
     web.add_argument('--host',default=None,
-                     help='IPv4 bind address (default: 0.0.0.0, accessible via LAN IP)')
-    web.add_argument('--port',type=int,default=None)
-    web.add_argument('--token-file',type=Path,default=None)
+                     help='Foreground IPv4 bind address override (defaults to saved setting)')
+    web.add_argument('--port',type=int,default=None,
+                     help='Foreground port override (defaults to saved setting)')
     web.add_argument('--demo',action='store_true',help='UI demonstration; no firmware access')
     web.add_argument('--show-token',action='store_true',
                      help='Print Bearer token even when stdout is redirected (may expose credentials in logs)')
@@ -68,20 +86,39 @@ def main(argv=None):
     try:
         if args.command=='web':
             if args.operation:
-                if (args.host is not None or args.port is not None or args.token_file is not None
+                if (args.host is not None or args.port is not None
                         or args.demo or args.show_token):
-                    raise MetaCubeError('Background service options must be configured in '
-                                        '/etc/default/metacube-rgb-web; --host, --port, '
-                                        '--token-file, --demo and --show-token are foreground only')
+                    raise MetaCubeError('Background service settings are configured in the Web UI '
+                                        'or via "metacube-rgb config"; --host, --port, '
+                                        '--demo and --show-token are foreground only')
                 manage_web_service(args.operation)
             else:
-                host = args.host if args.host is not None else os.environ.get('METACUBE_WEB_HOST','0.0.0.0')
-                port = args.port if args.port is not None else int(os.environ.get('METACUBE_WEB_PORT','8765'))
-                token_file = args.token_file if args.token_file is not None else Path(
-                    os.environ.get('METACUBE_WEB_TOKEN_FILE',str(DEFAULT_TOKEN)))
+                cfg = dev.settings.read()
+                host = args.host if args.host is not None else cfg['web_host']
+                port = args.port if args.port is not None else cfg['web_port']
                 if not 1<=port<=65535:
                     raise MetaCubeError('Port must be 1..65535')
-                serve(host,port,token_file,demo=args.demo,show_token=args.show_token)
+                serve(host,port,DEFAULT_TOKEN,demo=args.demo,show_token=args.show_token)
+        elif args.command=='config':
+            action = args.config_action or 'show'
+            if action == 'show':
+                print(json.dumps(dev.settings.read(), indent=2, ensure_ascii=False))
+            elif action == 'reset':
+                updated = dev.settings.reset()
+                dev.set_kernel_writable(bool(updated['firmware_writes']))
+                print(json.dumps(updated, indent=2, ensure_ascii=False))
+            elif action == 'set':
+                key = args.key
+                if key in BOOL_SETTING_KEYS:
+                    val = _parse_bool_cli(args.value)
+                elif key == 'web_port':
+                    val = int(args.value)
+                else:
+                    val = args.value
+                updated = dev.settings.update({key: val})
+                if key == 'firmware_writes':
+                    dev.set_kernel_writable(bool(updated['firmware_writes']))
+                print(json.dumps(updated, indent=2, ensure_ascii=False))
         elif args.command=='status':
             state=dev.state()
             if args.json:
@@ -113,7 +150,7 @@ def main(argv=None):
                                   'target':target,
                                   'set_packet':build_ambient_set_packet(before['raw'],target),
                                   'experimental_reasons':rgb_experimental_reasons(target),
-                                  'can_apply':experimental_rgb_enabled() or not rgb_experimental_reasons(target),
+                                  'can_apply':dev.speed_customization_enabled() or not rgb_experimental_reasons(target),
                                   'dry_run':True},indent=2,ensure_ascii=False))
             else:
                 print(json.dumps(dev.lighting(changes,expected_raw=args.expected_raw),indent=2))
@@ -170,15 +207,17 @@ def main(argv=None):
                     raise MetaCubeError('template apply requires an id (1..4)')
                 print(json.dumps(dev.lighting(system_template(args.id)),indent=2,ensure_ascii=False))
         elif args.command=='save':
-            print('Saved:',save_boot_config(dev))
+            print('Saved:',save_boot_config(dev, include_button=not args.no_button))
         elif args.command=='apply':
-            target=read_boot_config()
+            target=read_boot_config_full()
+            if not target['exists']:
+                raise MetaCubeError('Boot preset not found')
             if args.dry_run:
                 print('Current:',json.dumps(dev.state(),ensure_ascii=False))
                 print('Preset:',json.dumps(target,ensure_ascii=False))
                 print('Dry run; no firmware writes')
             else:
-                print(json.dumps(dev.lighting(target),indent=2))
+                print(json.dumps(apply_boot_config(dev),indent=2,ensure_ascii=False))
     except (MetaCubeError,OSError,ValueError) as exc:
         print(f'metacube-rgb: {exc}',file=sys.stderr)
         return 1

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from metacube_rgb import cli, web
+from metacube_rgb.core import DEFAULT_SETTINGS
 
 TOKEN = 'dummy-token-for-tests-' + 'x' * 48
 
@@ -38,7 +39,10 @@ class FakeServer:
 
 class StartupTests(unittest.TestCase):
     def test_cli_default_binds_all_ipv4(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'serve') as serve:
+        fake_dev = SimpleNamespace(settings=SimpleNamespace(read=lambda: dict(DEFAULT_SETTINGS)))
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(cli, 'Device', return_value=fake_dev), \
+             patch.object(cli, 'serve') as serve:
             self.assertEqual(cli.main(['web', '--demo']), 0)
             args, kwargs = serve.call_args
             self.assertEqual(args[0], '0.0.0.0')
@@ -46,7 +50,10 @@ class StartupTests(unittest.TestCase):
             self.assertFalse(kwargs['show_token'])
 
     def test_cli_explicit_host_and_force_token(self):
-        with patch.dict(os.environ, {}, clear=True), patch.object(cli, 'serve') as serve:
+        fake_dev = SimpleNamespace(settings=SimpleNamespace(read=lambda: dict(DEFAULT_SETTINGS)))
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(cli, 'Device', return_value=fake_dev), \
+             patch.object(cli, 'serve') as serve:
             self.assertEqual(cli.main(['web', '--demo', '--host', '192.168.18.99',
                                        '--port', '9876', '--show-token']), 0)
             self.assertEqual(serve.call_args.args[:2], ('192.168.18.99', 9876))

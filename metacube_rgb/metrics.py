@@ -163,7 +163,12 @@ def gpu_info():
 def physical_network():
     """Only NICs with a physical device; excludes PVE tap/veth/vmbr interfaces."""
     items=[]
-    for nic in sorted(Path('/sys/class/net').iterdir()):
+    net_root = Path('/sys/class/net')
+    try:
+        entries = sorted(net_root.iterdir())
+    except OSError:
+        return items
+    for nic in entries:
         if nic.name == 'lo' or not (nic/'device').exists():
             continue
         status=text(nic/'operstate','unknown')
@@ -258,7 +263,7 @@ class Sampler:
                           if g['utilization_percent'] is not None),None)
         return {
             'timestamp':int(time.time()),
-            'host':os.uname().nodename,
+            'host':platform.node() or 'localhost',
             'kernel':platform.release(),
             'dmi':{
                 key:text('/sys/class/dmi/id/'+key) for key in

@@ -2,7 +2,8 @@
 [Unit]
 Description=Restore MetaCube ambient LED settings
 After=systemd-modules-load.service
-ConditionPathExists=/etc/metacube-rgb.conf
+ConditionPathExists=|/var/lib/metacube-rgb/boot.conf
+ConditionPathExists=|/etc/metacube-rgb.conf
 
 [Service]
 Type=oneshot

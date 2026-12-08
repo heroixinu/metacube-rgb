@@ -51,10 +51,9 @@ class SystemTemplateTests(unittest.TestCase):
     def test_preview_can_read_and_apply_without_mutating_user_presets(self):
         self.store.update(1,self.device.state(),'User original')
         original=self.store.export()
-        with patch.dict(os.environ,{'METACUBE_EXPERIMENTAL_RGB':'0',
-                                    'METACUBE_ALLOW_SPEED_CUSTOMIZATION':'0'}):
-            previous=self.device.state()['raw']
-            payload=self.api.write('/api/templates/apply',{'id':2,'expected_raw':previous})
+        self.device.settings.update({'lock_speed_to_safe': True})
+        previous=self.device.state()['raw']
+        payload=self.api.write('/api/templates/apply',{'id':2,'expected_raw':previous})
         self.assertEqual(payload['lighting']['colors'],system_template(2)['colors'])
         self.assertEqual(payload['lighting']['mode'],'spin')
         self.assertEqual(payload['lighting']['speed'],2)
@@ -69,16 +68,15 @@ class SystemTemplateTests(unittest.TestCase):
 
     def test_custom_speed_blocked_even_when_applying_user_preset(self):
         self.store.update(1,{**self.device.state(), 'speed':8},'unsafe stored preset')
-        with patch.dict(os.environ,{'METACUBE_EXPERIMENTAL_RGB':'0',
-                                    'METACUBE_LOCK_SPEED_CUSTOMIZATION':'1'}):
-            # Actual policy is in Device.lighting. Use a fake sysfs state to check gate.
-            wmi=Path(self.tmp.name)/'wmi';wmi.mkdir()
-            param=Path(self.tmp.name)/'param';param.mkdir()
-            (wmi/'ambient_raw').write_text(self.device.state()['raw']+'\n')
-            (wmi/'ambient_apply').write_text('')
-            (param/'allow_writes').write_text('Y\n')
-            real=Device(wmi,param)
-            api=Api(real,self.store,demo=False)
-            with patch.object(real,'_write',side_effect=AssertionError('No WMI write expected')):
-                with self.assertRaisesRegex(MetaCubeError,'locked by the administrator'):
-                    api.write('/api/presets/apply',{'slot':1})
+        # Actual policy is in Device.lighting. Use a fake sysfs state to check gate.
+        wmi=Path(self.tmp.name)/'wmi';wmi.mkdir()
+        param=Path(self.tmp.name)/'param';param.mkdir()
+        (wmi/'ambient_raw').write_text(self.device.state()['raw']+'\n')
+        (wmi/'ambient_apply').write_text('')
+        (param/'allow_writes').write_text('Y\n')
+        real=Device(wmi,param)
+        real.settings.update({'lock_speed_to_safe': True})
+        api=Api(real,self.store,demo=False)
+        with patch.object(real,'_write',side_effect=AssertionError('No WMI write expected')):
+            with self.assertRaisesRegex(MetaCubeError,'locked by the administrator'):
+                api.write('/api/presets/apply',{'slot':1})

@@ -3,8 +3,8 @@
 set -Eeuo pipefail
 
 PKG='metacube-ambient'
-VER='2.3.1'
-OLD='1.0.0'  # detected below: v1, v2.0 or v2.1 predecessor
+VER='2.4.0'
+OLD='1.0.0'  # detected below: v1 or v2 predecessor
 MODULE='metacube_ambient'
 GUID='B60BFB48-3E5B-49E4-A0E9-8CFFE1B3434B'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,7 +19,6 @@ MODULES_CONF='/etc/modules-load.d/metacube-ambient.conf'
 MODPROBE_CONF='/etc/modprobe.d/metacube-ambient.conf'
 MARKER='Managed by metacube-rgb-dkms installer'
 WRITES=''
-PLATFORM=0  # deprecated legacy switch
 RESTORE=0
 WEB_ONLY=0
 OLD_INSTALLED=0
@@ -37,18 +36,15 @@ info(){ printf '[metacube-rgb] %s\n' "$*"; }
 need(){ command -v "$1" >/dev/null 2>&1 || fail "Missing tool: $1"; }
 usage(){
   cat <<'TXT'
-Usage: bash install.sh [--enable-writes | --disable-writes]
-                       [--enable-platform-writes] [--enable-restore]
+Usage: bash install.sh [--disable-writes | --read-only] [--enable-restore]
        bash install.sh --web-only
-  --enable-writes          Allow RGB, OEM performance and button LED writes.
-                           Omitted => preserve current global write policy.
-  --disable-writes         Disable all firmware SET operations.
-  --enable-platform-writes Deprecated alias for --enable-writes; no longer needed.
-                           Turbo still requires AC online (matching Windows OEM).
+  --enable-writes          Allow RGB, OEM performance and button LED writes (default).
+  --disable-writes         Disable firmware writes at driver load (toggleable in Web UI).
+  --read-only              Alias for --disable-writes.
   --enable-restore         Enable boot light restoration, saving initial preset
                            only when not already present.
-  --web-only               Update Web/CLI files only; no DKMS or kernel changes.
-  No web listener is enabled automatically; start 'metacube-rgb web'.
+  --web-only               Update Web/CLI/systemd files only; no DKMS or kernel changes.
+  Runtime options are managed in the Web UI (系统配置) or via 'metacube-rgb config'.
 TXT
 }
 mok_is_enrolled(){
@@ -148,9 +144,9 @@ trap 'rollback_on_exit $?' EXIT
 for arg in "$@"; do
   case "$arg" in
     --enable-writes) WRITES=1 ;;
-    --disable-writes) WRITES=0 ;;
-    --enable-platform-writes) PLATFORM=1; WRITES=1 ;;
-    --enable-restore) RESTORE=1; WRITES=1 ;;
+    --disable-writes|--read-only) WRITES=0 ;;
+    --enable-platform-writes) WRITES=1 ;;
+    --enable-restore) RESTORE=1 ;;
     --web-only) WEB_ONLY=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; fail "Unknown argument: $arg" ;;
@@ -158,13 +154,13 @@ for arg in "$@"; do
 done
 [[ $EUID -eq 0 ]] || fail 'Must run as root on the PVE host.'
 if [[ "$WEB_ONLY" -eq 1 ]]; then
-  [[ -z "$WRITES" && "$PLATFORM" -eq 0 && "$RESTORE" -eq 0 ]] || fail '--web-only cannot be combined with driver options'
+  [[ -z "$WRITES" && "$RESTORE" -eq 0 ]] || fail '--web-only cannot be combined with driver options'
   [[ -f "$LIBROOT/.managed" && -f "$CLI" ]] || fail 'Existing MetaCube installation not found'
   grep -Fq "$MARKER" "$CLI" || fail 'Unmanaged CLI; refusing to update'
   [[ -d "$LIBROOT/python/metacube_rgb" && -d "$LIBROOT/python/web" ]] || fail 'Existing Web assets not found'
   need python3
   need systemctl
-  python3 -m py_compile "$HERE/metacube_rgb/cli.py" "$HERE/metacube_rgb/web.py" "$HERE/metacube_rgb/webctl.py" "$HERE/metacube_rgb/__init__.py" || fail 'Python syntax check failed'
+  python3 -m py_compile "$HERE/metacube_rgb/cli.py" "$HERE/metacube_rgb/core.py" "$HERE/metacube_rgb/web.py" "$HERE/metacube_rgb/webctl.py" "$HERE/metacube_rgb/__init__.py" || fail 'Python syntax check failed'
   snapshot_managed_paths
   if systemctl is-active --quiet metacube-rgb-web.service 2>/dev/null; then
     WEB_RUNNING=1
@@ -174,6 +170,9 @@ if [[ "$WEB_ONLY" -eq 1 ]]; then
   for file in "$HERE"/metacube_rgb/*.py; do install -m 0644 "$file" "$LIBROOT/python/metacube_rgb/$(basename "$file")"; done
   install -m 0644 "$HERE/metacube_rgb/system_templates.json" "$LIBROOT/python/metacube_rgb/system_templates.json"
   for file in "$HERE"/web/*; do install -m 0644 "$file" "$LIBROOT/python/web/$(basename "$file")"; done
+  install -m 0644 "$HERE/systemd/metacube-rgb-restore.service" "$UNIT"
+  install -m 0644 "$HERE/systemd/metacube-rgb-web.service" "$WEBUNIT"
+  systemctl daemon-reload
   "$CLI" web --help >/dev/null
   if [[ "$WEB_RUNNING" -eq 1 ]]; then systemctl start metacube-rgb-web.service; fi
   UPGRADE_COMMITTED=1
@@ -203,15 +202,12 @@ if [[ -d "$SRC" ]]; then
   done
 fi
 if [[ -z "$WRITES" ]]; then
-  if [[ -f "$MODPROBE_CONF" ]] && grep -q 'allow_writes=1' "$MODPROBE_CONF"; then WRITES=1; else WRITES=0; fi
+  if [[ -f "$MODPROBE_CONF" ]] && grep -q 'allow_writes=0' "$MODPROBE_CONF"; then WRITES=0; else WRITES=1; fi
 fi
-# OEM profile / button LED use the same global write authorization as RGB.
-# Synchronize the deprecated flag for rollback and legacy sysfs readers.
-PLATFORM="$WRITES"
 
 # Select the previously installed module, if any. Do not remove a wrong version
 # when the host has both v1 and v2 source registrations.
-for candidate in 2.3.0 2.2.0 2.1.0 2.0.0 1.0.0; do
+for candidate in 2.3.1 2.3.0 2.2.0 2.1.0 2.0.0 1.0.0; do
   if [[ "$(dkms status -m "$PKG" -v "$candidate" -k "$KERNEL" 2>/dev/null || true)" == *': installed'* ]]; then
     OLD="$candidate"
     break
@@ -263,7 +259,7 @@ install -m 0755 "$HERE/tools/metacube-rgb" "$CLI"
 install -m 0644 "$HERE/systemd/metacube-rgb-restore.service" "$UNIT"
 install -m 0644 "$HERE/systemd/metacube-rgb-web.service" "$WEBUNIT"
 printf '# %s\n%s\n' "$MARKER" "$MODULE" > "$MODULES_CONF"
-printf '# %s\noptions %s allow_writes=%s allow_platform_writes=%s\n' "$MARKER" "$MODULE" "$WRITES" "$PLATFORM" > "$MODPROBE_CONF"
+printf '# %s\noptions %s allow_writes=%s\n' "$MARKER" "$MODULE" "$WRITES" > "$MODPROBE_CONF"
 install -d -m 0700 /etc/metacube-rgb /var/lib/metacube-rgb
 if [[ ! -e /etc/metacube-rgb/web.token ]]; then
   (umask 077; python3 -c 'import pathlib,secrets; f=pathlib.Path("/etc/metacube-rgb/web.token"); f.write_text(secrets.token_urlsafe(36)+"\n")')
@@ -279,7 +275,6 @@ fi
 modprobe "$MODULE" || fail 'Unable to load signed v2 module'
 [[ -r "$WMI/ambient_raw" && -r "$WMI/ambient_apply" && -r "$WMI/oem_fan_rpm_oem" ]] || fail 'Expected RGB and OEM fan-monitor sysfs attributes were not created'
 [[ "$(cat /sys/module/$MODULE/parameters/allow_writes)" == "$([[ "$WRITES" == '1' ]] && echo Y || echo N)" ]] || fail 'RGB write flag mismatch'
-[[ "$(cat /sys/module/$MODULE/parameters/allow_platform_writes)" == "$([[ "$PLATFORM" == '1' ]] && echo Y || echo N)" ]] || fail 'Legacy platform parameter mismatch'
 MODULE_SWITCHED=1
 
 UPGRADE_COMMITTED=1
@@ -291,7 +286,7 @@ if [[ -d "/var/lib/dkms/$PKG/$OLD" ]]; then
   dkms remove -m "$PKG" -v "$OLD" --all || info 'Warning: predecessor DKMS registry clean-up did not complete'
 fi
 if [[ "$RESTORE" == 1 ]]; then
-  if [[ ! -e /etc/metacube-rgb.conf ]]; then "$CLI" save; fi
+  if [[ ! -e /var/lib/metacube-rgb/boot.conf && ! -e /etc/metacube-rgb.conf ]]; then "$CLI" save; fi
   systemctl enable --now metacube-rgb-restore.service
 fi
 if [[ "$WEB_RUNNING" == 1 ]]; then systemctl start metacube-rgb-web.service; fi

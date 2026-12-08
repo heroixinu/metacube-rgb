@@ -41,8 +41,7 @@ class LifecycleTests(unittest.TestCase):
                 manage.assert_called_once_with(action)
 
     def test_cli_rejects_foreground_flags_in_background(self):
-        for flag in (['--host=127.0.0.1'],['--port=8766'],['--demo'],['--show-token'],
-                     ['--token-file=/tmp/token']):
+        for flag in (['--host=127.0.0.1'],['--port=8766'],['--demo'],['--show-token']):
             with self.subTest(flag=flag), patch.object(cli,'manage_web_service') as manage, \
                  patch('sys.stderr',new=io.StringIO()) as errors:
                 self.assertEqual(cli.main(['web','start',*flag]),1)
@@ -52,7 +51,7 @@ class LifecycleTests(unittest.TestCase):
     def test_start_shows_token_only_in_terminal(self):
         for tty in (True,False):
             out=FakeTTY(tty)
-            with patch.object(webctl.os,'geteuid',return_value=0), \
+            with patch.object(webctl.os,'geteuid',return_value=0,create=True), \
                  patch.object(webctl,'UNIT_FILE',SimpleNamespace(is_file=lambda: True)), \
                  patch.object(webctl,'_systemctl',side_effect=self.fake_systemctl) as ctl, \
                  patch.object(webctl,'token_from_file',return_value='secret-will-not-enter-journal') as token:
@@ -74,7 +73,7 @@ class LifecycleTests(unittest.TestCase):
 
     def test_stop_never_prints_token(self):
         out=FakeTTY(True)
-        with patch.object(webctl.os,'geteuid',return_value=0), \
+        with patch.object(webctl.os,'geteuid',return_value=0,create=True), \
              patch.object(webctl,'UNIT_FILE',SimpleNamespace(is_file=lambda: True)), \
              patch.object(webctl,'_systemctl',side_effect=self.fake_systemctl), \
              patch.object(webctl,'token_from_file') as token:
@@ -90,14 +89,14 @@ class LifecycleTests(unittest.TestCase):
         out=FakeTTY(True)
         def failing(*args):
             return subprocess.CompletedProcess(args, 1, '', 'unit failed')
-        with patch.object(webctl.os,'geteuid',return_value=0), \
+        with patch.object(webctl.os,'geteuid',return_value=0,create=True), \
              patch.object(webctl,'UNIT_FILE',SimpleNamespace(is_file=lambda: True)), \
              patch.object(webctl,'_systemctl',side_effect=failing):
             with self.assertRaisesRegex(MetaCubeError,'unit failed'):
                 webctl.manage_web_service('start',output=out)
 
     def test_nonroot_start_rejected(self):
-        with patch.object(webctl.os,'geteuid',return_value=1000):
+        with patch.object(webctl.os,'geteuid',return_value=1000,create=True):
             with self.assertRaisesRegex(MetaCubeError,'root'):
                 webctl.manage_web_service('start')
 

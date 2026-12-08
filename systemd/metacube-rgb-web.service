@@ -7,7 +7,6 @@ ConditionPathExists=/etc/metacube-rgb/web.token
 [Service]
 Type=simple
 ExecStartPre=/usr/sbin/modprobe metacube_ambient
-EnvironmentFile=-/etc/default/metacube-rgb-web
 ExecStart=/usr/local/sbin/metacube-rgb web
 Restart=on-failure
 RestartSec=4s

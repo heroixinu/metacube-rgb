@@ -1,6 +1,6 @@
 """Protocol, preset, concurrency and undo tests. Never talks to real firmware."""
-import copy
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -89,7 +89,8 @@ class RGBWorkflowTests(unittest.TestCase):
             imported=self.api.write('/api/presets/import',document)
             self.assertEqual(imported['slots'][0]['name'],'RGB Demo')
         self.assertEqual(self.device.state(),original)
-        self.assertEqual(self.presets.path.stat().st_mode & 0o777,0o600)
+        if os.name == 'posix':
+            self.assertEqual(self.presets.path.stat().st_mode & 0o777,0o600)
 
     def test_reject_import_invalid_slots_no_data_loss(self):
         self.presets.update(1,self.device.state(),'Original')

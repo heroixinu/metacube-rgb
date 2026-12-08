@@ -4,7 +4,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const labels = {breath:'呼吸',steady:'常亮',spin:'旋转',off:'关闭'};
 const oemNames = {system_mode:'主机性能模式',button_brightness:'按键灯亮度',fans_rpm:'CPU / GPU 风扇',gpu_mode:'GPU 模式',fn_lock:'Fn Lock',touchpad_lock:'触摸板锁定',keyboard_mode:'键盘 RGB 模式',keyboard_brightness:'键盘 RGB 亮度',ac_type:'供电接口',cpu_temperature_raw:'原厂温度读数'};
-const M = {token:sessionStorage.getItem('metacube-token')||'', live:null,draft:null,dirty:false,templates:[],presets:Array(5).fill(null),tab:'dashboard',oem:null,busy:false,online:false,baselineRaw:null,undoAvailable:false,presetView:'system',events:[]};
+const M = {token:sessionStorage.getItem('metacube-token')||'', live:null,draft:null,dirty:false,templates:[],presets:Array(5).fill(null),tab:'dashboard',oem:null,settings:null,history:[],busy:false,online:false,demo:false,baselineRaw:null,undoAvailable:false,presetView:'system',events:[]};
 function advancedRgbLocked(){return Boolean(M.live&&!M.live.speed_customization_enabled);}
 function draftRequiresExperimental(s){return Boolean(s&&s.speed!==2);}
 function editingDraft(state){
@@ -99,13 +99,14 @@ function renderDashboardPresets(){
 }
 
 function selectTab(name){
-  if(!['dashboard','lighting','system','diagnostics'].includes(name))return;
+  if(!['dashboard','lighting','system','diagnostics','settings'].includes(name))return;
   M.tab=name;
   $$('.nav-item').forEach(btn=>btn.classList.toggle('selected',btn.dataset.view===name));
   $$('.view').forEach(el=>el.classList.toggle('active',el.id==='view-'+name));
-  $('#pageBreadcrumb').textContent={dashboard:'设备总览',lighting:'光效工作室',system:'系统设置',diagnostics:'硬件诊断'}[name];
+  $('#pageBreadcrumb').textContent={dashboard:'控制总览',lighting:'RGB 光效',system:'性能与散热',diagnostics:'硬件诊断',settings:'系统配置'}[name];
   if(name==='system'){loadSystem();loadOemBasic();loadProfileStatus();loadFans();}
   if(name==='dashboard'){loadSystem();loadProfileStatus();loadFans();}
+  if(name==='settings'){loadSettings();loadHistory();}
 }
 function validateColor(candidate){return /^[A-Fa-f0-9]{6}$/.test(candidate)?candidate.toUpperCase():null;}
 function rgbToHsv(hex){
@@ -328,7 +329,7 @@ function displayStatus(state){
   if(!state.platform_writable)$$('[data-profile]').forEach(btn=>btn.disabled=true);
 }
 async function loadStatus(){
-  try{const data=await api('/api/status');hideLogin();M.undoAvailable=Boolean(data.undo_available);displayStatus(data.lighting);if(data.demo){$('#versionChip').textContent='v'+data.version+' · DEMO';}else{$('#versionChip').textContent='v'+data.version;}$('#dashWebVersion').textContent='v'+data.version;}
+  try{const data=await api('/api/status');hideLogin();M.demo=Boolean(data.demo);M.undoAvailable=Boolean(data.undo_available);displayStatus(data.lighting);if(data.demo){$('#versionChip').textContent='v'+data.version+' · DEMO';}else{$('#versionChip').textContent='v'+data.version;}$('#dashWebVersion').textContent='v'+data.version;}
   catch(e){setDot(false);if(M.draft)refreshDraft();if(M.token && !$('#loginDialog').open)toast(e.message,true);}
 }
 function renderPresets(){
@@ -560,7 +561,13 @@ function renderSystem(data){
   }
 }
 async function loadSystem(){
-  try{const data=await api('/api/system');renderSystem(data);}catch(e){console.warn(e.message);}
+  try{renderSystem(await api('/api/system'));}
+  catch(e){
+    if($('#dashboardHostInfo'))$('#dashboardHostInfo').textContent='宿主机指标暂不可用';
+    if($('#systemInfo'))$('#systemInfo').textContent='无法读取宿主机信息';
+    if($('#sensorList'))$('#sensorList').textContent='暂未获取到温度传感器数据';
+    console.warn(e.message);
+  }
 }
 const fanSamples={main:[],small:[]}; // 30 samples * 2s = last minute
 function fanTrend(id,values){
@@ -606,15 +613,25 @@ async function loadFans(){
 // never an override of the firmware or Linux AC-power precondition.
 const TURBO_PROMPT_KEY='metacube-turbo-never-tips';
 function turboPromptSuppressed(){
-  try{return localStorage.getItem(TURBO_PROMPT_KEY)==='1';}
-  catch(_){return false;}
-}
-function setTurboPromptSuppressed(suppressed){
   try{
-    if(suppressed)localStorage.setItem(TURBO_PROMPT_KEY,'1');
+    const local=localStorage.getItem(TURBO_PROMPT_KEY);
+    if(local==='1')return true;
+    if(local==='0')return false;
+  }catch(_){}
+  return Boolean(M.settings?.settings?.turbo_never_tips);
+}
+function setTurboPromptSuppressed(suppressed, syncServer=true){
+  const flag=Boolean(suppressed);
+  try{
+    if(flag)localStorage.setItem(TURBO_PROMPT_KEY,'1');
     else localStorage.removeItem(TURBO_PROMPT_KEY);
   }catch(_){/* Browser storage disabled: keep OEM confirmation on next attempt. */}
-  $('#turboSkipConfirm').checked=turboPromptSuppressed();
+  if($('#turboSkipConfirm'))$('#turboSkipConfirm').checked=flag;
+  if($('#cfgTurboNeverTips'))$('#cfgTurboNeverTips').checked=flag;
+  if(M.settings?.settings)M.settings.settings.turbo_never_tips=flag;
+  if(syncServer&&M.token&&M.settings){
+    api('/api/settings','POST',{turbo_never_tips:flag}).then(renderSettings).catch(()=>{});
+  }
   if(profileStatus)renderProfileStatus(profileStatus);
 }
 function confirmTurboMode(){
@@ -660,7 +677,11 @@ function renderProfileStatus(data){
     :'当前档位：原厂 WMI 未返回有效结果';
   const modeName=p&&!p.unsupported?({0:'狂暴',1:'均衡',2:'静音'}[p.value]||`状态 ${p.value}`):'读取失败';
   $('#dashPerf').textContent=modeName;
-  $('#dashProfileInfo').textContent=data.write_enabled?`当前：${modeName} · 可切换`:`当前：${modeName} · 固件处于只读模式`;
+  $('#dashProfileInfo').textContent=data.write_enabled?`当前：${modeName} · 可切换`:M.demo?`当前：${modeName} · 演示只读模式`:`当前：${modeName} · 固件处于只读模式`;
+  if($('#platformBadge')){
+    $('#platformBadge').textContent=data.write_enabled?'控制可用':M.demo?'演示只读':'固件只读';
+    $('#platformBadge').classList.toggle('unlocked',Boolean(data.write_enabled));
+  }
   $$('[data-profile]').forEach(btn=>{
     const id=Number(btn.dataset.profile);
     btn.disabled=!data.write_enabled||!p||p.unsupported||(id===0&&ac!==true);
@@ -707,31 +728,183 @@ async function probeOem(){
 async function setPlatform(control,value){
   const title=control==='system_mode'?'系统性能档位':'按键灯亮度';
   if(control==='system_mode'){
-    if(!profileStatus?.write_enabled){toast('固件写入已关闭；请先检查 allow_writes 设置',true);return;}
+    if(!profileStatus?.write_enabled){toast('固件写入已关闭；请在系统配置页开启允许写入固件',true);return;}
     if(value===0){
       if(profileStatus.power?.ac_online!==true){toast('原厂限制：必须检测到交流电源在线，才能使用狂暴模式',true);return;}
       if(!(await confirmTurboMode()))return;
     }
-    // Quiet and Balanced are direct buttons in the OEM GUI.
-  }else if(!confirm(`要修改${title}为 ${value} 吗？\n该功能尚未在本机验证。`))return;
+    // Quiet, Balanced and Button Light Brightness are direct controls in the OEM GUI.
+  }
   try{
     await api('/api/platform','POST',{control,value});
-    toast(title+'已提交 · WMI 回读一致（不代表已独立验证散热行为）');
+    toast(title+'已设置 · WMI 回读一致');
     loadOemBasic();
     if(control==='system_mode'){logActivity(`切换性能模式：${{0:'狂暴',1:'均衡',2:'静音'}[value]||value}`);loadProfileStatus();}else{logActivity(`设置按键灯亮度：${value}`);}
   }catch(e){toast(e.message,true);}
+}
+function renderSettings(payload){
+  if(!payload)return;
+  M.settings=payload;
+  const s=payload.settings||{}, rt=payload.runtime||{}, boot=payload.boot_config||{};
+  if($('#cfgFirmwareWrites'))$('#cfgFirmwareWrites').checked=Boolean(s.firmware_writes);
+  if($('#cfgLockSpeed'))$('#cfgLockSpeed').checked=Boolean(s.lock_speed_to_safe);
+  if($('#cfgExperimentalOem'))$('#cfgExperimentalOem').checked=Boolean(s.experimental_oem_reads);
+  if($('#cfgBootIncludeButton'))$('#cfgBootIncludeButton').checked=Boolean(s.boot_restore_include_button);
+  const suppressed=turboPromptSuppressed();
+  if($('#cfgTurboNeverTips'))$('#cfgTurboNeverTips').checked=suppressed;
+  if($('#turboSkipConfirm'))$('#turboSkipConfirm').checked=suppressed;
+  if($('#cfgWebHost'))$('#cfgWebHost').value=s.web_host||'0.0.0.0';
+  if($('#cfgWebPort'))$('#cfgWebPort').value=String(s.web_port||8765);
+  if($('#cfgActiveBind'))$('#cfgActiveBind').textContent=`${rt.active_host||'0.0.0.0'}:${rt.active_port||8765}`+(rt.demo?' (DEMO)':'');
+  if($('#cfgRestartBadge')){
+    $('#cfgRestartBadge').textContent=rt.restart_required?'已修改 · 重启服务后生效':'与当前运行一致';
+    $('#cfgRestartBadge').classList.toggle('pending',Boolean(rt.restart_required));
+  }
+  const kBadge=$('#cfgKernelStatus');
+  if(kBadge){
+    if(rt.demo){kBadge.textContent='演示模式';kBadge.classList.add('unlocked');}
+    else if(rt.kernel_writable&&s.firmware_writes){kBadge.textContent='读写已开启';kBadge.classList.add('unlocked');}
+    else if(!rt.kernel_writable){kBadge.textContent='内核只读 (allow_writes=N)';kBadge.classList.remove('unlocked');}
+    else{kBadge.textContent='配置已锁定只读';kBadge.classList.remove('unlocked');}
+  }
+  const bStatus=$('#cfgBootStatus'), bSum=$('#bootConfigSummary');
+  if(bStatus&&bSum){
+    bSum.replaceChildren();
+    if(boot.exists&&boot.lighting){
+      const l=boot.lighting;
+      bStatus.textContent='已保存';
+      const head=document.createElement('div');head.className='boot-summary-line';
+      const btnText=boot.button_brightness!==null&&boot.button_brightness!==undefined?` · 按键灯 ${boot.button_brightness} 级`:'';
+      head.textContent=`${labels[l.mode]||l.mode} · 亮度 ${l.brightness}/255 · 速度 ${l.speed}${btnText}`;
+      const swatches=document.createElement('div');swatches.className='history-swatches';
+      for(const hex of (l.colors||[])){
+        const s=document.createElement('span');s.style.background='#'+hex;s.title='#'+hex;swatches.append(s);
+      }
+      bSum.append(head,swatches);
+      if(boot.path){
+        const p=document.createElement('small');p.textContent=boot.path;bSum.append(p);
+      }
+      if($('#applyBootConfigButton'))$('#applyBootConfigButton').disabled=!M.live?.writable;
+    }else{
+      bStatus.textContent='未保存';
+      bSum.textContent='尚未保存开机恢复配置；可点击下方按钮保存当前设备灯光与按键灯。';
+      if($('#applyBootConfigButton'))$('#applyBootConfigButton').disabled=true;
+    }
+  }
+}
+async function loadSettings(){
+  try{renderSettings(await api('/api/settings'));}
+  catch(e){console.warn('Settings load:',e.message);}
+}
+async function updateSetting(patch){
+  try{
+    const res=await api('/api/settings','POST',patch);
+    renderSettings(res);
+    await loadStatus();
+    if(['dashboard','system'].includes(M.tab))loadProfileStatus();
+    logActivity('更新系统配置');
+    toast('系统配置已保存');
+  }catch(e){
+    toast('保存配置失败：'+e.message,true);
+    loadSettings();
+  }
+}
+async function saveWebConfig(){
+  const host=($('#cfgWebHost')?.value||'').trim();
+  const port=Number($('#cfgWebPort')?.value);
+  if(!host){toast('请输入有效的 IPv4 地址或 localhost',true);return;}
+  if(!Number.isInteger(port)||port<1||port>65535){toast('端口必须是 1–65535 的整数',true);return;}
+  try{
+    const res=await api('/api/settings','POST',{web_host:host,web_port:port});
+    renderSettings(res);
+    logActivity(`更新 Web 监听配置：${host}:${port}`);
+    toast(res.runtime?.restart_required?'监听配置已保存，重启 Web 服务后生效':'监听配置已保存');
+  }catch(e){toast('保存失败：'+e.message,true);}
+}
+async function resetSettings(){
+  if(!confirm('将所有系统配置恢复为默认值？'))return;
+  try{
+    const res=await api('/api/settings','POST',{reset:true});
+    try{localStorage.removeItem(TURBO_PROMPT_KEY);}catch(_){}
+    renderSettings(res);
+    await loadStatus();
+    if(['dashboard','system'].includes(M.tab))loadProfileStatus();
+    logActivity('恢复默认系统配置');
+    toast('已恢复默认系统配置');
+  }catch(e){toast('恢复失败：'+e.message,true);}
+}
+async function saveBootConfig(){
+  try{
+    const res=await api('/api/boot-config/save','POST',{});
+    if(M.settings)M.settings.boot_config=res.boot_config;
+    renderSettings(M.settings);
+    logActivity('保存当前灯光为开机配置');
+    toast('已保存开机恢复配置（未写入硬件）');
+  }catch(e){toast('保存开机配置失败：'+e.message,true);}
+}
+async function applyBootConfig(){
+  if(!confirm('立即应用已保存的开机配置到设备？'))return;
+  try{
+    const res=await api('/api/boot-config/apply','POST',{});
+    M.dirty=false;M.undoAvailable=Boolean(res.undo_available);
+    displayStatus(res.lighting);
+    loadOemBasic();loadHistory();
+    logActivity('应用已保存的开机配置');
+    toast('已应用开机恢复配置 · 固件回读通过');
+  }catch(e){toast('应用开机配置失败：'+e.message,true);}
+}
+function renderHistory(entries){
+  M.history=entries||[];
+  const root=$('#rgbHistoryList');if(!root)return;
+  root.replaceChildren();
+  if(!M.history.length){
+    const empty=document.createElement('div');empty.className='empty-diag';empty.textContent='暂无写入前自动备份记录';
+    root.append(empty);return;
+  }
+  for(const item of M.history){
+    const l=item.lighting||{};
+    const row=document.createElement('div');row.className='history-row';
+    const meta=document.createElement('div');meta.className='history-meta';
+    const title=document.createElement('strong');
+    const dt=item.created_at?new Date(item.created_at).toLocaleString('zh-CN',{hour12:false}):'未知时间';
+    title.textContent=`#${item.index} · ${labels[l.mode]||l.mode} · 亮度 ${l.brightness}/255 · 速度 ${l.speed}`;
+    const sub=document.createElement('small');sub.textContent=dt;
+    const swatches=document.createElement('div');swatches.className='history-swatches';
+    for(const hex of (l.colors||[])){
+      const s=document.createElement('span');s.style.background='#'+hex;s.title='#'+hex;swatches.append(s);
+    }
+    meta.append(title,sub,swatches);
+    const btn=document.createElement('button');btn.type='button';btn.className='outline-button small';btn.textContent='恢复';
+    btn.disabled=!M.live?.writable||M.busy;
+    btn.addEventListener('click',()=>restoreHistory(item.index));
+    row.append(meta,btn);root.append(row);
+  }
+}
+async function loadHistory(){
+  try{const data=await api('/api/history');renderHistory(data.entries);}
+  catch(e){console.warn('History load:',e.message);}
+}
+async function restoreHistory(index){
+  if(!confirm(`恢复备份记录 #${index} 到主板固件？`))return;
+  try{
+    const res=await api('/api/history/restore','POST',{index});
+    M.dirty=false;M.undoAvailable=Boolean(res.undo_available);
+    displayStatus(res.lighting);loadHistory();
+    logActivity(`恢复 RGB 备份 #${index}`);
+    toast(`已恢复备份 #${index} · 固件回读通过`);
+  }catch(e){toast('恢复失败：'+e.message,true);}
 }
 function bind(){
   if($('#todayText'))$('#todayText').textContent=new Date().toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'});
   $$('[data-quick-color]').forEach(el=>el.style.setProperty('--swatch','#'+el.dataset.quickColor));
   $$('[data-view]').forEach(el=>el.addEventListener('click',()=>selectTab(el.dataset.view)));
   $$('[data-go]').forEach(el=>el.addEventListener('click',()=>selectTab(el.dataset.go)));
-  $('#refreshButton').addEventListener('click',()=>{loadStatus();loadPresets();loadSystemTemplates();loadSystem();loadProfileStatus();loadFans();toast('已请求刷新');});
+  $('#refreshButton').addEventListener('click',()=>{loadStatus();loadPresets();loadSystemTemplates();loadSystem();loadProfileStatus();loadFans();if(M.tab==='settings'){loadSettings();loadHistory();}toast('已请求刷新');});
   $('#loginForm').addEventListener('submit',async evt=>{
     evt.preventDefault();const value=$('#tokenInput').value.trim();
     if(value.length<32){$('#loginError').textContent='令牌长度不正确';return;}
     M.token=value;
-    try{const data=await api('/api/status');sessionStorage.setItem('metacube-token',value);hideLogin();M.undoAvailable=Boolean(data.undo_available);displayStatus(data.lighting);loadPresets();loadSystemTemplates();loadSystem();loadProfileStatus();loadFans();toast('成功连接至 MetaCube');}
+    try{const data=await api('/api/status');sessionStorage.setItem('metacube-token',value);hideLogin();M.demo=Boolean(data.demo);M.undoAvailable=Boolean(data.undo_available);displayStatus(data.lighting);loadPresets();loadSystemTemplates();loadSystem();loadProfileStatus();loadFans();loadSettings();toast('成功连接至 MetaCube');}
     catch(e){$('#loginError').textContent=e.message;}
   });
   $$('.mode-tile').forEach(el=>el.addEventListener('click',()=>{if(!M.draft)return;M.draft.mode=el.dataset.mode;M.dirty=true;refreshDraft();}));
@@ -781,6 +954,16 @@ function bind(){
   $('#importPresetsFile').addEventListener('change',async e=>{await importPresets(e.target.files?.[0]);e.target.value='';});
   $('#turboSkipConfirm').checked=turboPromptSuppressed();
   $('#turboSkipConfirm').addEventListener('change',event=>setTurboPromptSuppressed(event.target.checked));
+  $('#cfgFirmwareWrites')?.addEventListener('change',e=>updateSetting({firmware_writes:e.target.checked}));
+  $('#cfgLockSpeed')?.addEventListener('change',e=>updateSetting({lock_speed_to_safe:e.target.checked}));
+  $('#cfgExperimentalOem')?.addEventListener('change',e=>updateSetting({experimental_oem_reads:e.target.checked}));
+  $('#cfgBootIncludeButton')?.addEventListener('change',e=>updateSetting({boot_restore_include_button:e.target.checked}));
+  $('#cfgTurboNeverTips')?.addEventListener('change',e=>setTurboPromptSuppressed(e.target.checked));
+  $('#saveWebConfigButton')?.addEventListener('click',saveWebConfig);
+  $('#resetSettingsButton')?.addEventListener('click',resetSettings);
+  $('#saveBootConfigButton')?.addEventListener('click',saveBootConfig);
+  $('#applyBootConfigButton')?.addEventListener('click',applyBootConfig);
+  $('#refreshHistoryButton')?.addEventListener('click',loadHistory);
   $('#probeOemButton').addEventListener('click',probeOem);
   $$('[data-profile]').forEach(el=>el.addEventListener('click',()=>setPlatform('system_mode',Number(el.dataset.profile))));
   $$('[data-button-level]').forEach(el=>el.addEventListener('click',()=>setPlatform('button_brightness',Number(el.dataset.buttonLevel))));
@@ -795,7 +978,7 @@ async function initial(){
   bind();
   if(!M.token){showLogin();return;}
   await loadStatus();
-  if(M.live){loadPresets();loadSystemTemplates();loadSystem();loadProfileStatus();loadFans();}
+  if(M.live){loadPresets();loadSystemTemplates();loadSystem();loadProfileStatus();loadFans();loadSettings();}
 }
 initial();
 setInterval(()=>{if(M.token&&!$('#loginDialog').open){loadStatus();if(['dashboard','system'].includes(M.tab))loadSystem();}},7000);

@@ -1,3 +1,19 @@
+# v2.5.0 — 原厂全面复核、启动变量精简与 Web 配置中心
+
+结合 Windows 原厂安装包 `ControlCenter.exe`（`玄机中枢.dll` v1.0.4 与 `ControlCenterService.exe`）的完整 IL 反汇编复核（详见 [v2.5.0 原厂复核报告](docs/OEM_AUDIT_V25.md)），本版本完成以下改进：
+
+- **精简启动与环境变量**：移除 `METACUBE_WEB_*`、`/etc/default/metacube-rgb-web`、`METACUBE_LOCK_SPEED_CUSTOMIZATION`、`METACUBE_EXPERIMENTAL_OEM_READS` 等零散环境变量及 `--token-file`、`--enable-platform-writes` 参数。
+- **Web「系统配置」页面**：开放全部核心运行配置，包括：
+  - 固件写入总开关（支持内核 `allow_writes` `0644` 热切换，无需重启或重编模块）
+  - RGB 动效安全速度锁定开关、实验性键盘 WMI 诊断开关、狂暴模式不再提示偏好
+  - Web 服务监听地址与端口配置、一键恢复默认配置
+  - 开机恢复配置保存/应用（对标 `ControlCenterService.exe`，同时支持 `0x0F` 氛围灯与 `0x19` 按键灯）
+  - 最近 10 次 RGB 写入前自动备份的可视化浏览与一键恢复
+- **内核驱动同步收紧（DKMS 2.4.0）**：`ambient_apply_store` 速度上限收紧至原厂 `0..10`；默认开启 `allow_writes=1` 且允许 root/Web 端在线切换；`按键灯 0..3` 点击不再弹出多余确认框。
+- **CLI 精简**：新增 `metacube-rgb config [show|set|reset]` 统一管理持久化配置 `/var/lib/metacube-rgb/settings.json`。
+
+---
+
 # v2.4.7 — 原厂 Turbo 确认提示偏好
 
 性能与散热页面新增「切换狂暴模式时不再提示」偏好。未关闭时，Turbo 会显示确认框，允许勾选「今后在此浏览器不再提示」；取消、Esc 不会修改偏好或向固件写入。此偏好只保存在当前浏览器，可随时在性能与散热页恢复提示。**无论是否跳过提示，Turbo 始终要求 AC 供电在线；Linux 后端和内核驱动的供电检查未改变。** 静音、均衡和按键灯逻辑保持原样。仅需执行 `bash install.sh --web-only` 更新，不需要重编译 DKMS。

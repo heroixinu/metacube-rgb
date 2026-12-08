@@ -1,6 +1,7 @@
 """Authenticated MetaCube control panel for a trusted LAN (stdlib only)."""
 from __future__ import annotations
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import hmac
 import ipaddress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,9 +15,12 @@ import sys
 import threading
 import time
 from urllib.parse import urlsplit
+import uuid
 from . import __version__
 from .core import (Device, MetaCubeError, MetaCubeConflict, Presets, normalize_lighting,
-                   build_ambient_set_packet, rgb_experimental_reasons, experimental_rgb_enabled)
+                   build_ambient_set_packet, rgb_experimental_reasons, enforce_rgb_safety,
+                   DEFAULT_SETTINGS, _validate_settings_changes, number,
+                   read_boot_config_full, save_boot_config, apply_boot_config)
 from .metrics import Sampler
 from .templates import system_templates, system_template
 
@@ -29,23 +33,67 @@ WEB_ROOT = Path(__file__).resolve().parent.parent/'web'
 DEFAULT_TOKEN = Path('/etc/metacube-rgb/web.token')
 
 
+class DemoSettings:
+    """In-memory settings store for --demo mode; never touches host files."""
+    def __init__(self):
+        self._data = dict(DEFAULT_SETTINGS)
+
+    def read(self):
+        return dict(self._data)
+
+    def get(self, key):
+        if key not in DEFAULT_SETTINGS:
+            raise MetaCubeError(f'Unknown setting key: {key}')
+        return self._data[key]
+
+    def update(self, changes):
+        validated = _validate_settings_changes(changes)
+        self._data = {**self._data, **validated}
+        return dict(self._data)
+
+    def reset(self):
+        self._data = dict(DEFAULT_SETTINGS)
+        return dict(self._data)
+
+
 class DemoDevice(Device):
     def __init__(self):
+        self.settings = DemoSettings()
         self._current = {'mode':'breath','colors':['50DCFA','8057FF','FF548B'],
                          'brightness':160,'speed':2,'direction':0,'cycle':5,'transition':1}
+        self._history = []
+        self._boot_config = None
 
     def flag(self, name):
         return name == 'allow_writes'
 
+    def kernel_writable(self):
+        return True
+
+    def kernel_writable_mutable(self):
+        return False
+
+    def set_kernel_writable(self, enabled):
+        return False
+
+    def writes_enabled(self):
+        return bool(self.settings.get('firmware_writes'))
+
+    def speed_customization_enabled(self):
+        return not bool(self.settings.get('lock_speed_to_safe'))
+
     def state(self):
         from .core import MODES
         data = dict(self._current)
+        writable = self.writes_enabled()
+        speed_ok = self.speed_customization_enabled()
         return {**data,'color': data['colors'][0],
                 'color_count':len(data['colors']),
                 'mode_number': MODES[data['mode']],
-                'writable':True,'platform_writable':False,
-                'rgb_experimental_enabled':True,
-                'speed_customization_enabled':True,
+                'writable':writable,'platform_writable':writable,
+                'kernel_writable':True,
+                'rgb_experimental_enabled':speed_ok,
+                'speed_customization_enabled':speed_ok,
                  'extended':True,'raw':self._raw()}
 
     def _raw(self):
@@ -59,10 +107,33 @@ class DemoDevice(Device):
         return data.hex()
 
     def lighting(self, changes, expected_raw=None):
-        if expected_raw is not None and self.state()['raw'] != expected_raw:
+        before = self.state()
+        if expected_raw is not None and before['raw'] != expected_raw:
             raise MetaCubeConflict('Firmware RGB settings changed after editing began. Refresh before applying.')
-        self._current = normalize_lighting(changes, self._current)
+        if not before['writable']:
+            raise MetaCubeError('Firmware writes are disabled in settings (firmware_writes=false)')
+        target = normalize_lighting(changes, self._current)
+        if all(target[k] == self._current[k] for k in target):
+            return before
+        enforce_rgb_safety(target, speed_customization_enabled=self.speed_customization_enabled())
+        entry = {
+            'id': uuid.uuid4().hex[:12],
+            'created_at': datetime.now(timezone.utc).isoformat(),
+            'raw': before['raw'],
+            'lighting': dict(self._current),
+        }
+        self._history = [entry, *self._history][:10]
+        self._current = target
         return self.state()
+
+    def history(self):
+        return list(self._history)
+
+    def restore_rgb(self, index=1):
+        if not self._history:
+            raise MetaCubeError('No saved RGB history yet')
+        idx = number(index, 1, len(self._history), 'history index')
+        return self.lighting(self._history[idx - 1]['lighting'])
 
     def ac_status(self):
         return {'ac_online':True,'source':'demo','adapters':[{'name':'DEMO-AC','type':'Mains','online':True}],
@@ -88,22 +159,58 @@ class DemoDevice(Device):
 
 
 class Api:
-    def __init__(self, device, presets, sampler=None, demo=False):
+    def __init__(self, device, presets, sampler=None, demo=False,
+                 active_host='0.0.0.0', active_port=8765, boot_config_path=None):
         self.device = device
         self.presets = presets
         self.sampler = sampler or Sampler()
         self.demo = demo
+        self.active_host = active_host
+        self.active_port = active_port
+        self.boot_config_path = boot_config_path
         self._lock = threading.RLock()
         self._undo_before = None
         self._undo_after = None
         self._fan_last = None
         self._fan_last_at = 0.0
 
+    def _boot_config_info(self):
+        if self.demo and self.boot_config_path is None and hasattr(self.device, '_boot_config'):
+            return self.device._boot_config or {
+                'exists': False, 'path': 'demo-memory', 'lighting': None, 'button_brightness': None,
+            }
+        return read_boot_config_full(self.boot_config_path)
+
+    def _settings_payload(self):
+        cfg = self.device.settings.read()
+        return {
+            'settings': cfg,
+            'runtime': {
+                'active_host': self.active_host,
+                'active_port': self.active_port,
+                'restart_required': (cfg['web_host'] != self.active_host or cfg['web_port'] != self.active_port),
+                'kernel_writable': self.device.kernel_writable(),
+                'kernel_writable_mutable': self.device.kernel_writable_mutable(),
+                'demo': self.demo,
+            },
+            'boot_config': self._boot_config_info(),
+        }
+
     def read(self, path):
         if path == '/api/health':
             return {'version': __version__, 'service':'ready'}
         if path == '/api/status':
             return {'lighting':self.device.state(), 'version':__version__, 'demo':self.demo, 'undo_available':self._undo_before is not None}
+        if path == '/api/settings':
+            with self._lock:
+                return self._settings_payload()
+        if path == '/api/history':
+            with self._lock:
+                entries = [
+                    {'index': i + 1, 'created_at': e['created_at'], 'lighting': e['lighting'], 'raw': e['raw']}
+                    for i, e in enumerate(self.device.history())
+                ]
+                return {'entries': entries}
         if path == '/api/profile':
             return self.device.profile_status()
         if path == '/api/fans':
@@ -147,7 +254,7 @@ class Api:
                         'changes':{k:{'from':before[k], 'to':target[k]} for k in fields if before[k] != target[k]},
                         'set_packet':build_ambient_set_packet(before['raw'],target),
                         'experimental_reasons':rgb_experimental_reasons(target),
-                        'can_apply':self.demo or experimental_rgb_enabled() or not rgb_experimental_reasons(target),
+                        'can_apply':self.demo or self.device.speed_customization_enabled() or not rgb_experimental_reasons(target),
                         'note':'Dry run only; no WMI SET is issued. Physical LED output cannot be confirmed by WMI GET.'}
         if path == '/api/lighting':
             changes=dict(obj)
@@ -173,6 +280,61 @@ class Api:
                 updated=self.device.lighting(desired,expected_raw=now['raw'])
                 self._undo_before = self._undo_after = None
                 return {'lighting':updated,'undo_available':False}
+        if path == '/api/settings':
+            with self._lock:
+                if obj == {'reset': True}:
+                    updated = self.device.settings.reset()
+                    if not self.demo:
+                        self.device.set_kernel_writable(bool(updated['firmware_writes']))
+                else:
+                    updated = self.device.settings.update(obj)
+                    if 'firmware_writes' in obj and not self.demo:
+                        self.device.set_kernel_writable(bool(updated['firmware_writes']))
+                return self._settings_payload()
+        if path == '/api/boot-config/save':
+            if obj:
+                raise MetaCubeError('Saving boot config accepts an empty object only')
+            with self._lock:
+                if self.demo and self.boot_config_path is None and hasattr(self.device, '_boot_config'):
+                    st = self.device.state()
+                    fields = ('mode', 'colors', 'brightness', 'speed', 'direction', 'cycle', 'transition')
+                    self.device._boot_config = {
+                        'exists': True,
+                        'path': 'demo-memory',
+                        'lighting': {k: st[k] for k in fields},
+                        'button_brightness': 2 if self.device.settings.get('boot_restore_include_button') else None,
+                    }
+                else:
+                    save_boot_config(self.device, path=self.boot_config_path)
+                return {'boot_config': self._boot_config_info()}
+        if path == '/api/boot-config/apply':
+            if obj:
+                raise MetaCubeError('Applying boot config accepts an empty object only')
+            with self._lock:
+                before = self.device.state()
+                if self.demo and self.boot_config_path is None and hasattr(self.device, '_boot_config'):
+                    cfg = self.device._boot_config
+                    if not cfg:
+                        raise MetaCubeError('Boot preset not found (save current state first)')
+                    after = self.device.lighting(cfg['lighting'])
+                    btn = cfg.get('button_brightness')
+                    res = {'lighting': after, 'button_brightness': {'value': btn} if btn is not None else None}
+                else:
+                    res = apply_boot_config(self.device, path=self.boot_config_path)
+                if res['lighting']['raw'] != before['raw']:
+                    self._undo_before = before
+                    self._undo_after = res['lighting']
+                return {**res, 'undo_available': self._undo_before is not None}
+        if path == '/api/history/restore':
+            if set(obj) != {'index'}:
+                raise MetaCubeError('Expected history index')
+            with self._lock:
+                before = self.device.state()
+                after = self.device.restore_rgb(obj['index'])
+                if after['raw'] != before['raw']:
+                    self._undo_before = before
+                    self._undo_after = after
+                return {'lighting': after, 'undo_available': self._undo_before is not None}
         if path == '/api/platform':
             if set(obj) != {'control','value'}:
                 raise MetaCubeError('Expected control and value')
@@ -228,7 +390,7 @@ def token_from_file(path: Path, generate=True):
             with os.fdopen(fd, 'w', encoding='ascii') as f:
                 f.write(secrets.token_urlsafe(36)+'\n')
     stat=path.stat()
-    if (stat.st_mode & 0o077) != 0:
+    if os.name == 'posix' and (stat.st_mode & 0o077) != 0:
         raise MetaCubeError(f'Web token file must be private (chmod 600): {path}')
     token=path.read_text(encoding='ascii').strip()
     if len(token)<32 or len(token)>256:
@@ -414,11 +576,14 @@ def startup_lines(host: str, port: int, token: str, *, show_token=False, interac
     return lines
 
 
-def serve(host: str, port: int, token_path: Path, demo=False, show_token=False):
-    if os.geteuid() != 0 and not demo:
+def serve(host: str, port: int, token_path: Path | None = DEFAULT_TOKEN, demo=False, show_token=False):
+    if hasattr(os, 'geteuid') and os.geteuid() != 0 and not demo:
         raise MetaCubeError('The host WMI interface is root-owned; run the web server as root')
-    token=token_from_file(token_path)
-    api=Api(DemoDevice() if demo else Device(), Presets(), demo=demo)
+    if demo and (token_path is None or (token_path == DEFAULT_TOKEN and (not DEFAULT_TOKEN.is_file() or not os.access(DEFAULT_TOKEN, os.R_OK)))):
+        token = secrets.token_urlsafe(36)
+    else:
+        token = token_from_file(token_path or DEFAULT_TOKEN)
+    api=Api(DemoDevice() if demo else Device(), Presets(), demo=demo, active_host=host, active_port=port)
     server=ThreadingHTTPServer((host,port),make_handler(api,token))
     server.daemon_threads=True
     try:
