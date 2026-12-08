@@ -9,7 +9,7 @@ from metacube_rgb.web import Api
 from metacube_rgb.core import Presets
 
 VIEWPORTS=((1920,1080),(1672,941),(1440,900),(1366,768),(1280,720))
-VIEWS=('dashboard','lighting','system','diagnostics','settings')
+VIEWS=('dashboard','lighting','system','thermal','diagnostics','settings')
 
 def main():
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:

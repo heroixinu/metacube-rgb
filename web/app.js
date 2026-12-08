@@ -5,7 +5,22 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const labels = {breath:'呼吸',steady:'常亮',spin:'旋转',off:'关闭'};
 const oemNames = {system_mode:'主机性能模式',button_brightness:'按键灯亮度',fans_rpm:'CPU / GPU 风扇',gpu_mode:'GPU 模式',fn_lock:'Fn Lock',touchpad_lock:'触摸板锁定',keyboard_mode:'键盘 RGB 模式',keyboard_brightness:'键盘 RGB 亮度',ac_type:'供电接口',cpu_temperature_raw:'原厂温度读数'};
 const oemCmds = {system_mode:'0x08',button_brightness:'0x19',fans_rpm:'0x14',gpu_mode:'0x07',fn_lock:'0x05',touchpad_lock:'0x09',keyboard_mode:'0x10',keyboard_brightness:'0x12',ac_type:'0x13',cpu_temperature_raw:'0x16'};
-const M = {token:sessionStorage.getItem('metacube-token')||'', live:null,draft:null,dirty:false,templates:[],presets:Array(5).fill(null),tab:'dashboard',oem:null,settings:null,history:[],busy:false,online:false,demo:false,baselineRaw:null,undoAvailable:false,presetView:'system',events:[]};
+const THERMAL_COLORS = ['#ff8b52','#52d8eb','#46dba5','#a78bfa','#f5b952','#f472b6','#60a5fa','#34d399','#fb7185','#c084fc','#2dd4bf','#facc15'];
+const THERMAL_REFS = {
+  all:{name:'综合硬件参考',idealMin:30,idealMax:55,warn:75},
+  core:{name:'CPU / 核显核心',idealMin:35,idealMax:65,warn:85},
+  storage:{name:'NVMe 固态硬盘',idealMin:30,idealMax:55,warn:70},
+  memory:{name:'DDR5 内存模块',idealMin:30,idealMax:50,warn:65},
+  network:{name:'有线网卡 PHY',idealMin:35,idealMax:60,warn:75},
+  other:{name:'其他硬件参考',idealMin:30,idealMax:55,warn:75},
+};
+const M = {
+  token:sessionStorage.getItem('metacube-token')||'',
+  live:null,draft:null,dirty:false,templates:[],presets:Array(5).fill(null),
+  tab:'dashboard',oem:null,settings:null,history:[],busy:false,online:false,demo:false,
+  baselineRaw:null,undoAvailable:false,presetView:'system',events:[],
+  thermal:{startedAt:null,paused:false,timestamps:[],sensors:{},order:[],selected:new Set(),initialized:false,refMode:'auto',fixedY:false,hoverIdx:null,highlightId:null,filter:'all',maxPoints:360},
+};
 function advancedRgbLocked(){return Boolean(M.live&&!M.live.speed_customization_enabled);}
 function draftRequiresExperimental(s){return Boolean(s&&s.speed!==2);}
 function editingDraft(state){
@@ -150,12 +165,13 @@ function renderDashboardPresets(){
 }
 
 function selectTab(name){
-  if(!['dashboard','lighting','system','diagnostics','settings'].includes(name))return;
+  if(!['dashboard','lighting','system','thermal','diagnostics','settings'].includes(name))return;
   M.tab=name;
   $$('.nav-item').forEach(btn=>btn.classList.toggle('selected',btn.dataset.view===name));
   $$('.view').forEach(el=>el.classList.toggle('active',el.id==='view-'+name));
-  $('#pageBreadcrumb').textContent={dashboard:'控制总览',lighting:'RGB 光效',system:'性能与散热',diagnostics:'硬件诊断',settings:'系统配置'}[name];
+  $('#pageBreadcrumb').textContent={dashboard:'控制总览',lighting:'RGB 光效',system:'性能与散热',thermal:'温度监控',diagnostics:'硬件诊断',settings:'系统配置'}[name];
   if(name==='system'){loadSystem();loadOemBasic();loadProfileStatus();loadFans();}
+  if(name==='thermal'){requestAnimationFrame(()=>renderThermalView());loadSystem();}
   if(name==='dashboard'){loadSystem();loadProfileStatus();loadFans();}
   if(name==='settings'){loadSettings();loadHistory();}
 }
@@ -580,7 +596,332 @@ function setGauge(name, percent, detail){
   bar.style.width=Number.isFinite(percent)?`${Math.max(0,Math.min(100,percent))}%`:'0%';
   desc.textContent=detail;
 }
+function thermalRefProfile(){
+  const t=M.thermal;
+  if(t.refMode==='off')return null;
+  if(t.refMode!=='auto')return THERMAL_REFS[t.refMode]||THERMAL_REFS.all;
+  const activeCats=[...t.selected].map(id=>t.sensors[id]?.category||'other').filter((v,i,a)=>a.indexOf(v)===i);
+  if(activeCats.length===1 && THERMAL_REFS[activeCats[0]])return THERMAL_REFS[activeCats[0]];
+  return THERMAL_REFS.all;
+}
+function thermalSensorStatus(celsius, category){
+  const ref=THERMAL_REFS[category]||THERMAL_REFS.all;
+  if(!Number.isFinite(celsius))return {cls:'ideal',text:'—'};
+  if(celsius>=ref.warn)return {cls:'hot',text:'预警'};
+  if(celsius>ref.idealMax)return {cls:'warm',text:'偏高'};
+  return {cls:'ideal',text:'理想'};
+}
+function recordThermalSnapshot(data){
+  const t=M.thermal;
+  if(t.paused || !Array.isArray(data?.temperatures) || !data.temperatures.length)return;
+  const now=Date.now();
+  if(!t.startedAt)t.startedAt=now;
+  t.timestamps.push(now);
+  if(t.timestamps.length>t.maxPoints){
+    t.timestamps.shift();
+    for(const id of t.order){if(t.sensors[id])t.sensors[id].values.shift();}
+  }
+  const len=t.timestamps.length;
+  for(const id of t.order){if(t.sensors[id])t.sensors[id].values.push(null);}
+  const seen={};
+  for(const item of data.temperatures){
+    if(!Number.isFinite(item?.celsius))continue;
+    const base=[item.source||'hwmon',item.pci||'',item.sensor_key||'',item.label||item.name||'temp'].join('::');
+    const occ=(seen[base]=(seen[base]||0)+1);
+    const id=occ>1?`${base}#${occ}`:base;
+    let entry=t.sensors[id];
+    if(!entry){
+      const idx=t.order.length;
+      entry={
+        id,
+        label:item.label||item.name||'硬件温度',
+        detail:item.detail||item.source||item.name||'Linux hwmon',
+        category:item.category||'other',
+        color:THERMAL_COLORS[idx%THERMAL_COLORS.length],
+        values:Array(Math.max(0,len-1)).fill(null),
+        last:item.celsius,
+      };
+      t.sensors[id]=entry;
+      t.order.push(id);
+      t.selected.add(id);
+    }
+    entry.label=item.label||entry.label;
+    entry.detail=item.detail||entry.detail;
+    entry.category=item.category||entry.category;
+    entry.last=item.celsius;
+    entry.values[len-1]=item.celsius;
+  }
+  t.initialized=true;
+}
+function fmtClock(ms){
+  return new Date(ms).toLocaleTimeString('zh-CN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+function renderThermalSensors(){
+  const list=$('#thermalSensorList');if(!list)return;
+  const t=M.thermal;
+  list.replaceChildren();
+  if(!t.order.length){
+    const empty=document.createElement('div');empty.className='empty-diag';empty.textContent='当前宿主机尚未返回硬件温度传感器';
+    list.append(empty);return;
+  }
+  for(const id of t.order){
+    const s=t.sensors[id];if(!s)continue;
+    const checked=t.selected.has(id);
+    const valid=s.values.filter(Number.isFinite);
+    const minV=valid.length?Math.min(...valid):null;
+    const maxV=valid.length?Math.max(...valid):null;
+    const avgV=valid.length?(valid.reduce((a,b)=>a+b,0)/valid.length):null;
+    const status=thermalSensorStatus(s.last,s.category);
+    const ref=THERMAL_REFS[s.category]||THERMAL_REFS.all;
+
+    const row=document.createElement('label');row.className='thermal-sensor-row'+(checked?'':' muted');
+    row.title=`${s.detail}\n最佳工作上限：≤ ${ref.idealMax}°C · 预警：${ref.warn}°C`;
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=checked;
+    cb.setAttribute('aria-label',`显示或隐藏 ${s.label}`);
+    cb.addEventListener('change',()=>{
+      if(cb.checked)t.selected.add(id); else t.selected.delete(id);
+      t.filter='';$$('[data-thermal-filter]').forEach(b=>b.classList.remove('active'));
+      renderThermalView();
+    });
+    const sw=document.createElement('span');sw.className='thermal-swatch';sw.style.background=s.color;sw.style.color=s.color;
+    const meta=document.createElement('div');meta.className='thermal-sensor-meta';
+    const title=document.createElement('strong');title.textContent=s.label;
+    const stats=document.createElement('small');
+    stats.textContent=valid.length?`均值 ${avgV.toFixed(1)}° · 区间 ${minV.toFixed(1)}–${maxV.toFixed(1)}°C`:s.detail;
+    meta.append(title,stats);
+    const right=document.createElement('div');right.className='thermal-sensor-readout';
+    const val=document.createElement('strong');val.textContent=Number.isFinite(s.last)?`${s.last.toFixed(1)} °C`:'—';
+    const pill=document.createElement('span');pill.className=`thermal-status-pill ${status.cls}`;
+    pill.textContent=`${status.text} ≤${ref.idealMax}°`;
+    right.append(val,pill);
+    row.append(cb,sw,meta,right);
+    row.addEventListener('mouseenter',()=>{if(t.selected.has(id)){t.highlightId=id;renderThermalChart();}});
+    row.addEventListener('mouseleave',()=>{if(t.highlightId===id){t.highlightId=null;renderThermalChart();}});
+    list.append(row);
+  }
+}
+function hideThermalTooltip(){
+  const tip=$('#thermalTooltip');if(tip)tip.hidden=true;
+}
+function updateThermalTooltip(idx,px,py,width,height){
+  const tip=$('#thermalTooltip');const t=M.thermal;
+  if(!tip||idx===null||idx<0||idx>=t.timestamps.length){hideThermalTooltip();return;}
+  const visible=t.order.map(id=>t.sensors[id]).filter(s=>s&&t.selected.has(s.id)&&Number.isFinite(s.values[idx]));
+  if(!visible.length){hideThermalTooltip();return;}
+  visible.sort((a,b)=>b.values[idx]-a.values[idx]);
+  const ref=thermalRefProfile();
+  tip.replaceChildren();
+  const head=document.createElement('div');head.className='thermal-tooltip-head';
+  const ts=document.createElement('span');ts.textContent=fmtClock(t.timestamps[idx]);
+  const cnt=document.createElement('small');cnt.textContent=`#${idx+1}/${t.timestamps.length}`;
+  head.append(ts,cnt);tip.append(head);
+  for(const s of visible.slice(0,10)){
+    const row=document.createElement('div');row.className='thermal-tooltip-row';
+    const dot=document.createElement('i');dot.style.background=s.color;
+    const name=document.createElement('span');name.textContent=s.label;
+    const val=document.createElement('b');val.textContent=s.values[idx].toFixed(1)+'°C';
+    row.append(dot,name,val);
+    const targetMax=(ref&&t.refMode!=='auto')?ref.idealMax:(THERMAL_REFS[s.category]||THERMAL_REFS.all).idealMax;
+    const diff=s.values[idx]-targetMax;
+    const delta=document.createElement('em');
+    delta.textContent=`(${diff>=0?'+':''}${diff.toFixed(1)}°)`;
+    delta.style.color=diff>0?'#ffd089':'#82e5c3';
+    row.append(delta);
+    tip.append(row);
+  }
+  tip.hidden=false;
+  const tw=tip.offsetWidth||215, th=tip.offsetHeight||120;
+  const left=(px+16+tw>width)?Math.max(8,px-tw-14):(px+14);
+  const top=Math.max(8,Math.min(height-th-8,py-Math.round(th/2)));
+  tip.style.left=left+'px';tip.style.top=top+'px';
+}
+function renderThermalChart(){
+  const stage=$('#thermalChartStage'), svg=$('#thermalChartSvg'), empty=$('#thermalChartEmpty');
+  if(!stage||!svg)return;
+  if(stage.clientWidth<24||stage.clientHeight<24)return;
+  const t=M.thermal;
+  const W=Math.round(stage.clientWidth), H=Math.round(stage.clientHeight);
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  svg.replaceChildren();
+  const ns='http://www.w3.org/2000/svg';
+  const make=(tag,attrs={},textContent='')=>{
+    const el=document.createElementNS(ns,tag);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
+    if(textContent)el.textContent=textContent;
+    return el;
+  };
+  const activeSensors=t.order.map(id=>t.sensors[id]).filter(s=>s&&t.selected.has(s.id));
+  const n=t.timestamps.length;
+  if(!n||!activeSensors.length){
+    if(empty){
+      empty.hidden=false;
+      empty.textContent=!n?'正在等待实时温度样本…':'请在右侧「全部温度选项」中勾选要绘制的温度通道';
+    }
+    hideThermalTooltip();
+    return;
+  }
+  if(empty)empty.hidden=true;
+
+  const padL=44, padR=18, padT=16, padB=28;
+  const plotW=Math.max(40,W-padL-padR), plotH=Math.max(40,H-padT-padB);
+  const ref=thermalRefProfile();
+
+  let vals=[];
+  for(const s of activeSensors){for(const v of s.values){if(Number.isFinite(v))vals.push(v);}}
+  const dMin=vals.length?Math.min(...vals):35, dMax=vals.length?Math.max(...vals):55;
+  let yMin=20, yMax=95;
+  if(!t.fixedY){
+    const loRef=ref?Math.min(dMin,ref.idealMin):dMin;
+    const hiRef=ref?Math.max(dMax,ref.idealMax+6,ref.warn<=80?ref.warn+4:ref.idealMax+8):dMax;
+    yMin=Math.max(0,Math.floor((loRef-4)/5)*5);
+    yMax=Math.min(115,Math.ceil((hiRef+4)/5)*5);
+    if(yMax-yMin<20)yMax=yMin+20;
+  }
+  const yFor=(v)=>padT+plotH-((v-yMin)/(yMax-yMin))*plotH;
+  const xFor=(i)=>n===1?(padL+plotW*0.5):(padL+(i/(n-1))*plotW);
+
+  svg._chartGeom={padL,padR,padT,padB,plotW,plotH,W,H,n};
+
+  // Horizontal grid + Y labels
+  const steps=5;
+  for(let k=0;k<=steps;k++){
+    const tempVal=yMin+((yMax-yMin)*k)/steps;
+    const y=yFor(tempVal);
+    svg.append(make('line',{x1:padL,y1:y.toFixed(1),x2:W-padR,y2:y.toFixed(1),stroke:'rgba(255,255,255,0.06)','stroke-dasharray':'3 4'}));
+    svg.append(make('text',{x:padL-7,y:(y+3.5).toFixed(1),'text-anchor':'end',fill:'#7c8ba0','font-size':'10.5'},`${Math.round(tempVal)}°`));
+  }
+
+  // Optimal band + reference lines
+  if(ref){
+    const bandTop=yFor(Math.min(yMax,ref.idealMax));
+    const bandBot=yFor(Math.max(yMin,ref.idealMin));
+    if(bandBot>bandTop){
+      svg.append(make('rect',{x:padL,y:bandTop.toFixed(1),width:plotW,height:(bandBot-bandTop).toFixed(1),fill:'rgba(70,219,165,0.075)'}));
+    }
+    if(ref.idealMax>=yMin && ref.idealMax<=yMax){
+      const oy=yFor(ref.idealMax);
+      svg.append(make('line',{x1:padL,y1:oy.toFixed(1),x2:W-padR,y2:oy.toFixed(1),stroke:'#46dba5','stroke-width':'1.5','stroke-dasharray':'6 4',opacity:'0.88'}));
+      const labelTxt=`最佳参考 ≤${ref.idealMax}°C`;
+      svg.append(make('rect',{x:padL+6,y:(oy-16).toFixed(1),width:labelTxt.length*8+16,height:15,rx:4,fill:'rgba(10,20,18,0.88)',stroke:'rgba(70,219,165,0.45)'}));
+      svg.append(make('text',{x:padL+12,y:(oy-5.5).toFixed(1),fill:'#7de9c1','font-size':'10','font-weight':'600'},labelTxt));
+    }
+    if(ref.warn>=yMin && ref.warn<=yMax){
+      const wy=yFor(ref.warn);
+      svg.append(make('line',{x1:padL,y1:wy.toFixed(1),x2:W-padR,y2:wy.toFixed(1),stroke:'#f5b952','stroke-width':'1.3','stroke-dasharray':'5 5',opacity:'0.82'}));
+      const warnTxt=`预警 ${ref.warn}°C`;
+      svg.append(make('rect',{x:W-padR-warnTxt.length*8-16,y:(wy-16).toFixed(1),width:warnTxt.length*8+12,height:15,rx:4,fill:'rgba(24,18,10,0.88)',stroke:'rgba(245,185,82,0.45)'}));
+      svg.append(make('text',{x:W-padR-10,y:(wy-5.5).toFixed(1),'text-anchor':'end',fill:'#ffd48a','font-size':'10','font-weight':'600'},warnTxt));
+    }
+  }
+
+  // X-axis time ticks
+  const xIndices=n===1?[0]:n===2?[0,1]:[0,Math.floor((n-1)/2),n-1];
+  for(const idx of xIndices){
+    const x=xFor(idx);
+    const anchor=idx===0?'start':idx===n-1&&n>1?'end':'middle';
+    svg.append(make('text',{x:x.toFixed(1),y:H-8,'text-anchor':anchor,fill:'#7c8ba0','font-size':'10.5'},fmtClock(t.timestamps[idx])));
+  }
+
+  // Series curves
+  for(const s of activeSensors){
+    const dimmed=t.highlightId && t.highlightId!==s.id;
+    const focused=t.highlightId===s.id;
+    const opacity=dimmed?'0.18':'0.96';
+    const sw=focused?'3':'2';
+    let seg=[];
+    const flush=()=>{
+      if(seg.length>=2){
+        svg.append(make('polyline',{fill:'none',stroke:s.color,'stroke-width':sw,'stroke-linecap':'round','stroke-linejoin':'round',opacity,points:seg.map(p=>`${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}));
+      }else if(seg.length===1){
+        svg.append(make('circle',{cx:seg[0][0].toFixed(1),cy:seg[0][1].toFixed(1),r:'3.5',fill:s.color,opacity}));
+      }
+      seg=[];
+    };
+    let lastPt=null;
+    for(let i=0;i<n;i++){
+      const v=s.values[i];
+      if(Number.isFinite(v)){const pt=[xFor(i),yFor(v)];seg.push(pt);lastPt=pt;}
+      else flush();
+    }
+    flush();
+    if(lastPt && !dimmed){
+      svg.append(make('circle',{cx:lastPt[0].toFixed(1),cy:lastPt[1].toFixed(1),r:focused?'4.2':'3',fill:s.color,stroke:'#070b11','stroke-width':'1.2'}));
+    }
+  }
+
+  // Hover hairline & snap dots
+  if(t.hoverIdx!==null && t.hoverIdx>=0 && t.hoverIdx<n){
+    const hx=xFor(t.hoverIdx);
+    svg.append(make('line',{x1:hx.toFixed(1),y1:padT,x2:hx.toFixed(1),y2:H-padB,stroke:'rgba(255,255,255,0.28)','stroke-dasharray':'3 3'}));
+    for(const s of activeSensors){
+      const v=s.values[t.hoverIdx];
+      if(Number.isFinite(v)){
+        svg.append(make('circle',{cx:hx.toFixed(1),cy:yFor(v).toFixed(1),r:'4',fill:s.color,stroke:'#fff','stroke-width':'1.5'}));
+      }
+    }
+  }
+}
+function renderThermalView(){
+  const t=M.thermal;
+  const ref=thermalRefProfile();
+  if($('#thermalRefSubtitle')){
+    $('#thermalRefSubtitle').textContent=ref?`最佳参考线 · ${ref.name} (理想 ${ref.idealMin}–${ref.idealMax}°C / 预警 ${ref.warn}°C)`:'最佳参考线 · 已隐藏';
+  }
+  $$('[data-thermal-ref]').forEach(btn=>btn.classList.toggle('active',btn.dataset.thermalRef===t.refMode));
+  if($('#thermalPauseButton'))$('#thermalPauseButton').textContent=t.paused?'▶ 恢复采样':'⏸ 暂停采样';
+  if($('#thermalYScaleButton'))$('#thermalYScaleButton').textContent=t.fixedY?'量程：固定 20–95°C':'量程：自适应';
+  if($('#thermalTotalBadge'))$('#thermalTotalBadge').textContent=`${t.order.length} 个通道`;
+
+  const n=t.timestamps.length;
+  if($('#thermalSessionMeta')){
+    if(!n)$('#thermalSessionMeta').textContent='等待首次采样…';
+    else{
+      const sec=Math.max(0,Math.round((t.timestamps[n-1]-t.startedAt)/1000));
+      const span=sec>=60?`${Math.floor(sec/60)}分${sec%60}秒`:`${sec}秒`;
+      $('#thermalSessionMeta').textContent=`已记录 ${n} 帧 · 跨度 ${span}`+(t.paused?' · 已暂停':'');
+    }
+  }
+  const active=t.order.map(id=>t.sensors[id]).filter(s=>s&&t.selected.has(s.id)&&Number.isFinite(s.last));
+  if(active.length){
+    const hottest=active.reduce((a,b)=>b.last>a.last?b:a);
+    const avg=active.reduce((sum,s)=>sum+s.last,0)/active.length;
+    const idealOk=active.filter(s=>s.last<=(THERMAL_REFS[s.category]||THERMAL_REFS.all).idealMax).length;
+    if($('#thermalPeakVal'))$('#thermalPeakVal').textContent=hottest.last.toFixed(1)+' °C';
+    if($('#thermalPeakName'))$('#thermalPeakName').textContent=hottest.label;
+    if($('#thermalAvgVal'))$('#thermalAvgVal').textContent=avg.toFixed(1)+' °C';
+    if($('#thermalAvgSub'))$('#thermalAvgSub').textContent=`基于 ${active.length} 个已勾选通道`;
+    if($('#thermalOptimalCount'))$('#thermalOptimalCount').textContent=`${idealOk} / ${active.length}`;
+    if($('#thermalOptimalSub'))$('#thermalOptimalSub').textContent=idealOk===active.length?'全部处于推荐温度区间':`${active.length-idealOk} 个高于最佳参考上限`;
+  }else{
+    if($('#thermalPeakVal'))$('#thermalPeakVal').textContent='—';
+    if($('#thermalPeakName'))$('#thermalPeakName').textContent=t.order.length?'未勾选监控通道':'等待传感器读数';
+    if($('#thermalAvgVal'))$('#thermalAvgVal').textContent='—';
+    if($('#thermalOptimalCount'))$('#thermalOptimalCount').textContent='—';
+  }
+  if($('#thermalChannelCount'))$('#thermalChannelCount').textContent=`${t.selected.size} / ${t.order.length}`;
+  renderThermalSensors();
+  renderThermalChart();
+}
+function applyThermalFilter(mode){
+  const t=M.thermal;
+  t.filter=mode;
+  $$('[data-thermal-filter]').forEach(b=>b.classList.toggle('active',b.dataset.thermalFilter===mode));
+  if(mode==='none'){t.selected.clear();}
+  else if(mode==='all'){t.order.forEach(id=>t.selected.add(id));}
+  else{
+    t.selected.clear();
+    for(const id of t.order){
+      const cat=t.sensors[id]?.category||'other';
+      const match=mode==='storage_mem'?(cat==='storage'||cat==='memory'):cat===mode;
+      if(match)t.selected.add(id);
+    }
+  }
+  renderThermalView();
+}
+
 function renderSystem(data){
+  recordThermalSnapshot(data);
+  if(M.tab==='thermal')renderThermalView();
   setGauge('cpu',data.cpu.percent,`${data.cpu.count||'—'} 线程 · ${data.cpu.frequency_ghz??'—'} GHz`);
   setGauge('mem',data.memory.percent,`${fmtSize(data.memory.used)} / ${fmtSize(data.memory.total)}`);
   setGauge('disk',data.disk?.percent,`${fmtSize(data.disk?.used)} / ${fmtSize(data.disk?.total)}`);
@@ -654,14 +995,17 @@ function renderSystem(data){
     }
   }
 }
+let systemLoading=false;
 async function loadSystem(){
+  if(systemLoading||!M.token||$('#loginDialog').open)return;
+  systemLoading=true;
   try{renderSystem(await api('/api/system'));}
   catch(e){
     if($('#dashboardHostInfo'))$('#dashboardHostInfo').textContent='宿主机指标暂不可用';
     if($('#systemInfo'))$('#systemInfo').textContent='无法读取宿主机信息';
     if($('#sensorList'))$('#sensorList').textContent='暂未获取到温度传感器数据';
     console.warn(e.message);
-  }
+  }finally{systemLoading=false;}
 }
 const fanSamples={main:[],small:[]}; // 30 samples * 2s = last minute
 function fanTrend(polyId,areaId,values){
@@ -1106,6 +1450,39 @@ function bind(){
   $('#refreshHistoryButton')?.addEventListener('click',loadHistory);
   $('#probeOemButton').addEventListener('click',probeOem);
   $('#copyDiagButton')?.addEventListener('click',()=>{if(M.oem)copyText(JSON.stringify(M.oem,null,2),'已复制 WMI 诊断 JSON');});
+  $$('[data-thermal-ref]').forEach(btn=>btn.addEventListener('click',()=>{M.thermal.refMode=btn.dataset.thermalRef;renderThermalView();}));
+  $$('[data-thermal-filter]').forEach(btn=>btn.addEventListener('click',()=>applyThermalFilter(btn.dataset.thermalFilter)));
+  $('#thermalYScaleButton')?.addEventListener('click',()=>{M.thermal.fixedY=!M.thermal.fixedY;renderThermalView();});
+  $('#thermalPauseButton')?.addEventListener('click',()=>{M.thermal.paused=!M.thermal.paused;renderThermalView();});
+  $('#thermalClearButton')?.addEventListener('click',()=>{
+    const t=M.thermal;t.timestamps=[];t.startedAt=null;t.hoverIdx=null;
+    for(const id of t.order){if(t.sensors[id])t.sensors[id].values=[];}
+    renderThermalView();toast('已清空内存温度曲线');
+  });
+  const chartSvg=$('#thermalChartSvg');
+  if(chartSvg){
+    chartSvg.addEventListener('pointermove',evt=>{
+      const geom=chartSvg._chartGeom;
+      if(!geom||!M.thermal.timestamps.length)return;
+      const rect=chartSvg.getBoundingClientRect();
+      const px=evt.clientX-rect.left, py=evt.clientY-rect.top;
+      const idx=geom.n===1?0:Math.max(0,Math.min(geom.n-1,Math.round(((px-geom.padL)/geom.plotW)*(geom.n-1))));
+      if(M.thermal.hoverIdx!==idx){M.thermal.hoverIdx=idx;renderThermalChart();}
+      updateThermalTooltip(idx,px,py,rect.width,rect.height);
+    });
+    chartSvg.addEventListener('pointerleave',()=>{
+      M.thermal.hoverIdx=null;hideThermalTooltip();renderThermalChart();
+    });
+  }
+  if(typeof ResizeObserver!=='undefined'&&$('#thermalChartStage')){
+    let resizeRaf=0;
+    new ResizeObserver(()=>{
+      if(M.tab!=='thermal'||resizeRaf)return;
+      resizeRaf=requestAnimationFrame(()=>{resizeRaf=0;renderThermalChart();});
+    }).observe($('#thermalChartStage'));
+  }else{
+    window.addEventListener('resize',()=>{if(M.tab==='thermal')renderThermalChart();});
+  }
   $$('[data-profile]').forEach(el=>el.addEventListener('click',()=>setPlatform('system_mode',Number(el.dataset.profile))));
   $$('[data-button-level]').forEach(el=>el.addEventListener('click',()=>setPlatform('button_brightness',Number(el.dataset.buttonLevel))));
   $$('[data-profile],[data-button-level]').forEach(el=>el.disabled=true);
@@ -1123,6 +1500,7 @@ async function initial(){
   if(M.live){loadPresets();loadSystemTemplates();loadSystem();loadProfileStatus();loadFans();loadSettings();}
 }
 initial();
-setInterval(()=>{if(M.token&&!$('#loginDialog').open){loadStatus();if(['dashboard','system'].includes(M.tab))loadSystem();}},7000);
+setInterval(()=>{if(M.token&&!$('#loginDialog').open){loadStatus();loadSystem();}},5000);
+setInterval(()=>{if(M.token&&!$('#loginDialog').open&&M.tab==='thermal'&&!M.thermal.paused)loadSystem();},2000);
 setInterval(loadFans,2000); // OEM performance/dashboard read-only fan refresh; no WMI writes
 setInterval(()=>{if(M.token&&!$('#loginDialog').open&&['dashboard','system'].includes(M.tab))loadProfileStatus();},30000);

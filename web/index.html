@@ -44,6 +44,12 @@
         </span>
         <span>性能与散热</span>
       </button>
+      <button class="nav-item" data-view="thermal">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0Z"/><circle cx="12" cy="17" r="1.2" fill="currentColor"/></svg>
+        </span>
+        <span>温度监控</span>
+      </button>
       <button class="nav-item" data-view="diagnostics">
         <span class="nav-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>
@@ -321,6 +327,7 @@
                 <strong id="tempMetric">—</strong><span>°C</span>
                 <div class="progress thermal-progress"><span id="tempBar"></span></div>
                 <small id="tempDetail">依赖内核传感器</small>
+                <button class="panel-link" data-go="thermal" type="button">曲线 ↗</button>
               </div>
             </article>
           </div>
@@ -515,7 +522,92 @@
         </div>
       </section>
 
-      <!-- =================== 4. HARDWARE DIAGNOSTICS =================== -->
+      <!-- =================== 4. THERMAL REALTIME CURVE =================== -->
+      <section id="view-thermal" class="view">
+        <div class="thermal-toolbar">
+          <div class="thermal-toolbar-info">
+            <strong class="lighting-toolbar-title">温度实时监控</strong>
+            <span class="memory-only-pill">纯浏览器内存记录 · 不存储到服务器</span>
+            <span class="thermal-session-meta" id="thermalSessionMeta">等待首次采样…</span>
+          </div>
+          <div class="thermal-toolbar-actions">
+            <button class="outline-button small" id="thermalYScaleButton" type="button" title="在自适应放大范围与固定 20–95°C 之间切换">量程：自适应</button>
+            <button class="outline-button small" id="thermalPauseButton" type="button">⏸ 暂停采样</button>
+            <button class="outline-button small" id="thermalClearButton" type="button">↺ 清空曲线</button>
+          </div>
+        </div>
+
+        <div class="thermal-kpi-grid" aria-label="温度即时统计">
+          <article class="thermal-kpi">
+            <small>当前最高温</small>
+            <strong id="thermalPeakVal">—</strong>
+            <span id="thermalPeakName">等待传感器读数</span>
+          </article>
+          <article class="thermal-kpi">
+            <small>当前平均温</small>
+            <strong id="thermalAvgVal">—</strong>
+            <span id="thermalAvgSub">按已勾选通道计算</span>
+          </article>
+          <article class="thermal-kpi">
+            <small>最佳参考达标</small>
+            <strong id="thermalOptimalCount">—</strong>
+            <span id="thermalOptimalSub">对照各硬件推荐上限</span>
+          </article>
+          <article class="thermal-kpi">
+            <small>活跃监测通道</small>
+            <strong id="thermalChannelCount">—</strong>
+            <span id="thermalSamplingHint">打开网页即实时采样</span>
+          </article>
+        </div>
+
+        <div class="thermal-workspace">
+          <article class="card thermal-chart-card">
+            <div class="card-heading">
+              <div><h3>实时温度曲线 <span class="light-detail" id="thermalRefSubtitle">最佳参考线 · 自动匹配</span></h3></div>
+              <div class="segmented thermal-ref-tabs" role="group" aria-label="最佳参考线选择">
+                <button class="active" data-thermal-ref="auto" type="button">自动参考</button>
+                <button data-thermal-ref="core" type="button">核心 65°C</button>
+                <button data-thermal-ref="storage" type="button">硬盘 55°C</button>
+                <button data-thermal-ref="memory" type="button">内存 50°C</button>
+                <button data-thermal-ref="network" type="button">网卡 60°C</button>
+                <button data-thermal-ref="off" type="button">隐藏</button>
+              </div>
+            </div>
+            <div class="thermal-chart-stage" id="thermalChartStage">
+              <svg id="thermalChartSvg" role="img" aria-label="实时硬件温度变化曲线"></svg>
+              <div class="thermal-chart-empty" id="thermalChartEmpty">正在等待实时温度样本…</div>
+              <div class="thermal-tooltip" id="thermalTooltip" hidden></div>
+            </div>
+            <div class="thermal-ref-legend">
+              <div class="legend-items">
+                <span><i class="legend-band"></i> 最佳工作区间</span>
+                <span><i class="legend-line optimal"></i> 最佳参考上限</span>
+                <span><i class="legend-line warn"></i> 升温预警线</span>
+              </div>
+              <small>分部件最佳参考：CPU/核显 ≤65°C · NVMe ≤55°C · DDR5 ≤50°C · 网卡 ≤60°C</small>
+            </div>
+          </article>
+
+          <article class="card thermal-sensors-card">
+            <div class="card-heading">
+              <div><h3>全部温度选项</h3></div>
+              <span class="hint" id="thermalTotalBadge">0 个通道</span>
+            </div>
+            <div class="thermal-sensor-filters" role="group" aria-label="温度传感器筛选">
+              <button class="outline-button tiny active" data-thermal-filter="all" type="button">全部显示</button>
+              <button class="outline-button tiny" data-thermal-filter="core" type="button">核心</button>
+              <button class="outline-button tiny" data-thermal-filter="storage_mem" type="button">内存/硬盘</button>
+              <button class="outline-button tiny" data-thermal-filter="network" type="button">网卡</button>
+              <button class="outline-button tiny" data-thermal-filter="none" type="button">全不选</button>
+            </div>
+            <div class="thermal-sensor-list" id="thermalSensorList">
+              <div class="empty-diag">尚未读取到温度传感器…</div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- =================== 5. HARDWARE DIAGNOSTICS =================== -->
       <section id="view-diagnostics" class="view">
         <div class="card diag-main-card">
           <div class="diagnostic-header">

@@ -6,6 +6,7 @@ import hmac
 import ipaddress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -156,6 +157,42 @@ class DemoDevice(Device):
 
     def platform(self, control, value):
         raise MetaCubeError('OEM platform writes are disabled in demo mode')
+
+
+class DemoSampler(Sampler):
+    """Best-effort host sampler with synthetic MetaCube M11-HPT demo temperatures when /sys/class/hwmon is absent."""
+    _DEMO_SENSORS = (
+        ('Tctl', 'CPU 控制温度', 'core', 'k10temp', '00:18.3', 'temp1', 46.5, 2.4, 0.31),
+        ('edge', '核显边缘温度', 'core', 'amdgpu', 'c5:00.0', 'temp1', 42.8, 1.8, 0.27),
+        ('temp1', '平台热区温度', 'core', 'acpitz', None, 'temp1', 45.2, 1.4, 0.21),
+        ('temp1', '内存温度 · 0x50', 'memory', 'spd5118', None, 'temp1', 43.4, 1.1, 0.19),
+        ('temp1', '内存温度 · 0x51', 'memory', 'spd5118', None, 'temp1', 44.6, 1.1, 0.23),
+        ('Composite', 'KIOXIA 硬盘温度', 'storage', 'nvme', '02:00.0', 'temp1', 45.8, 1.3, 0.17),
+        ('Composite', 'Solidigm 硬盘温度', 'storage', 'nvme', '06:00.0', 'temp1', 48.2, 1.5, 0.22),
+        ('Sensor 1', 'Solidigm 内部温度 1', 'storage', 'nvme', '06:00.0', 'temp2', 43.2, 1.2, 0.25),
+        ('temp1', '有线网卡温度 · 03:00.0', 'network', 'r8169_0_300:00', '03:00.0', 'temp1', 50.4, 1.0, 0.15),
+        ('temp1', '有线网卡温度 · 05:00.0', 'network', 'r8169_0_500:00', '05:00.0', 'temp1', 49.6, 1.0, 0.18),
+    )
+
+    def snapshot(self):
+        snap = super().snapshot()
+        if not snap.get('temperatures'):
+            now = time.monotonic()
+            snap['temperatures'] = [
+                {
+                    'name': raw,
+                    'label': label,
+                    'detail': '演示模拟传感器 · 仅用于界面预览',
+                    'category': category,
+                    'confidence': 'demo',
+                    'source': source,
+                    'pci': pci,
+                    'sensor_key': sensor_key,
+                    'celsius': round(base + amp * math.sin(now * freq + idx * 0.7), 1),
+                }
+                for idx, (raw, label, category, source, pci, sensor_key, base, amp, freq) in enumerate(self._DEMO_SENSORS)
+            ]
+        return snap
 
 
 class Api:
@@ -583,7 +620,8 @@ def serve(host: str, port: int, token_path: Path | None = DEFAULT_TOKEN, demo=Fa
         token = secrets.token_urlsafe(36)
     else:
         token = token_from_file(token_path or DEFAULT_TOKEN)
-    api=Api(DemoDevice() if demo else Device(), Presets(), demo=demo, active_host=host, active_port=port)
+    api=Api(DemoDevice() if demo else Device(), Presets(), sampler=DemoSampler() if demo else None,
+            demo=demo, active_host=host, active_port=port)
     server=ThreadingHTTPServer((host,port),make_handler(api,token))
     server.daemon_threads=True
     try:
