@@ -1,4 +1,4 @@
-"""Bundled, immutable RGB system templates. 1:1 transcription of user-provided presets."""
+"""Bundled, immutable RGB system templates."""
 from __future__ import annotations
 import json
 from pathlib import Path
@@ -15,14 +15,15 @@ def system_templates() -> list[dict]:
         raise MetaCubeError(f'Cannot load bundled system templates: {exc}') from exc
     if not isinstance(content,dict) or set(content) != {'version','slots'} or content['version'] != 1:
         raise MetaCubeError('Invalid bundled system templates format')
-    slots = Presets.validate_slots(content['slots'])
+    slots = Presets.validate_slots(content['slots'], exact_count=None)
     return [{'id': index, 'name': entry['name'], 'lighting': entry['lighting']}
             for index,entry in enumerate(slots,1) if entry is not None]
 
 
 def system_template(template_id: int) -> dict:
-    template_id = number(template_id,1,5,'system template id')
-    for entry in system_templates():
+    entries = system_templates()
+    template_id = number(template_id, 1, len(entries), 'system template id')
+    for entry in entries:
         if entry['id'] == template_id:
             return entry['lighting']
     raise MetaCubeError(f'System template {template_id} does not exist')

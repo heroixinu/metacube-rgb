@@ -58,7 +58,7 @@ def main():
         assert page.locator('#lighting-preset-user').is_visible()
         assert page.locator('#lighting-preset-system').is_hidden()
         assert page.locator('#presetList .preset-item').count()==5
-        assert page.locator('#systemTemplateList .system-template-item').count()==4
+        assert page.locator('#systemTemplateList .system-template-item').count()==6
         page.locator('[data-lighting-presets="system"]').click()
         assert page.locator('#lighting-preset-system').is_visible()
         page.locator('#colorEditor details').first.click()

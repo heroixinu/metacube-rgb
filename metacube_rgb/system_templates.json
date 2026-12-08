@@ -2,16 +2,16 @@
   "version": 1,
   "slots": [
     {
-      "name": "我的预设 1",
+      "name": "玄机流光",
       "lighting": {
         "mode": "spin",
         "colors": [
-          "0033AA",
-          "0088FF",
-          "00E5D4",
-          "8844FF"
+          "FF7A38",
+          "FFB454",
+          "38D9E8",
+          "2B6CFF"
         ],
-        "brightness": 160,
+        "brightness": 182,
         "speed": 2,
         "direction": 0,
         "cycle": 0,
@@ -19,18 +19,17 @@
       }
     },
     {
-      "name": "落日熔岩",
+      "name": "极光微澜",
       "lighting": {
-        "mode": "spin",
+        "mode": "breath",
         "colors": [
-          "FF3300",
-          "FF6600",
-          "FF9900",
-          "FFCC33",
-          "FF6688",
-          "DD2255"
+          "00E6A8",
+          "22D3EE",
+          "3B82F6",
+          "6366F1",
+          "A855F7"
         ],
-        "brightness": 160,
+        "brightness": 156,
         "speed": 2,
         "direction": 0,
         "cycle": 0,
@@ -38,18 +37,14 @@
       }
     },
     {
-      "name": "深海幻境",
+      "name": "子夜静守",
       "lighting": {
-        "mode": "spin",
+        "mode": "breath",
         "colors": [
-          "001A66",
-          "0033CC",
-          "0066FF",
-          "00AAFF",
-          "00DDBB",
-          "007788"
+          "163A70",
+          "1E8AA8"
         ],
-        "brightness": 160,
+        "brightness": 78,
         "speed": 2,
         "direction": 0,
         "cycle": 0,
@@ -57,24 +52,56 @@
       }
     },
     {
-      "name": "霓虹幻夜",
+      "name": "暖烛书房",
       "lighting": {
-        "mode": "spin",
+        "mode": "steady",
         "colors": [
-          "5500FF",
-          "8833FF",
-          "CC22FF",
-          "FF22AA",
-          "FF4477",
-          "9944FF"
+          "FF8C32",
+          "FFB35C",
+          "E05A2B"
         ],
-        "brightness": 160,
+        "brightness": 130,
         "speed": 2,
         "direction": 0,
         "cycle": 0,
         "transition": 0
       }
     },
-    null
+    {
+      "name": "赛博脉冲",
+      "lighting": {
+        "mode": "spin",
+        "colors": [
+          "FF1E8E",
+          "FF5E62",
+          "B938FF",
+          "4B4BFF",
+          "00E5FF",
+          "7A2BFF"
+        ],
+        "brightness": 208,
+        "speed": 2,
+        "direction": 1,
+        "cycle": 1,
+        "transition": 0
+      }
+    },
+    {
+      "name": "霜刃冰晶",
+      "lighting": {
+        "mode": "steady",
+        "colors": [
+          "E8F4FF",
+          "8ED8FF",
+          "32B8E8",
+          "6C8EFF"
+        ],
+        "brightness": 156,
+        "speed": 2,
+        "direction": 0,
+        "cycle": 2,
+        "transition": 1
+      }
+    }
   ]
 }

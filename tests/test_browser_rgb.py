@@ -68,7 +68,7 @@ def main():
             page.wait_for_timeout(250)
             page.locator('[data-view="lighting"]').click()
             page.locator('#systemTemplateList .system-template-item').first.wait_for(timeout=3000)
-            assert page.locator('#systemTemplateList .system-template-item').count()==4
+            assert page.locator('#systemTemplateList .system-template-item').count()==6
             assert page.locator('#speedInput').is_enabled(), 'OEM speed 0..10 must be open by default'
             assert page.locator('#view-lighting button.mode-tile[data-mode="spin"]').is_enabled(), 'Spin mode must remain enabled'
             assert page.locator('#addColorButton').is_enabled(), 'Multicolor must remain available'
@@ -78,7 +78,7 @@ def main():
             first.get_by_text('载入编辑器').click()
             assert page.locator('#colorEditor .color-row').count()==4
             assert page.locator('#view-lighting button.mode-tile[data-mode="spin"]').get_attribute('class').find('active')>=0
-            assert page.locator('#systemTemplateList .system-template-item').count()==4
+            assert page.locator('#systemTemplateList .system-template-item').count()==6
             # The rest of the test uses a fresh 3-color draft.
             page.once('dialog',lambda dialog:dialog.accept())
             page.locator('#discardDraftButton').click()

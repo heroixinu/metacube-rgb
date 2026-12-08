@@ -24,23 +24,31 @@ class SystemTemplateTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_original_uploaded_catalog_all_values(self):
+    def test_bundled_catalog_all_values(self):
         templates=system_templates()
         self.assertEqual([p['name'] for p in templates],
-                         ['我的预设 1','落日熔岩','深海幻境','霓虹幻夜'])
-        self.assertEqual([len(p['lighting']['colors']) for p in templates], [4,6,6,6])
-        self.assertEqual([p['lighting']['speed'] for p in templates],[2]*4)
-        self.assertEqual(templates[0]['lighting']['colors'],['0033AA','0088FF','00E5D4','8844FF'])
-        self.assertEqual(templates[1]['lighting']['colors'],['FF3300','FF6600','FF9900','FFCC33','FF6688','DD2255'])
-        self.assertEqual(templates[2]['lighting']['colors'],['001A66','0033CC','0066FF','00AAFF','00DDBB','007788'])
-        self.assertEqual(templates[3]['lighting']['colors'],['5500FF','8833FF','CC22FF','FF22AA','FF4477','9944FF'])
-        self.assertTrue(all(p['lighting']['mode']=='spin' for p in templates))
-        self.assertIsNone(json.loads(CATALOG.read_text())['slots'][4])
+                         ['玄机流光','极光微澜','子夜静守','暖烛书房','赛博脉冲','霜刃冰晶'])
+        self.assertEqual([len(p['lighting']['colors']) for p in templates], [4,5,2,3,6,4])
+        self.assertEqual([p['lighting']['mode'] for p in templates],
+                         ['spin','breath','breath','steady','spin','steady'])
+        self.assertEqual([p['lighting']['brightness'] for p in templates],
+                         [182,156,78,130,208,156])
+        self.assertEqual([p['lighting']['speed'] for p in templates],[2]*6)
+        self.assertEqual([p['lighting']['direction'] for p in templates],[0,0,0,0,1,0])
+        self.assertEqual(templates[0]['lighting']['colors'],['FF7A38','FFB454','38D9E8','2B6CFF'])
+        self.assertEqual(templates[1]['lighting']['colors'],['00E6A8','22D3EE','3B82F6','6366F1','A855F7'])
+        self.assertEqual(templates[2]['lighting']['colors'],['163A70','1E8AA8'])
+        self.assertEqual(templates[3]['lighting']['colors'],['FF8C32','FFB35C','E05A2B'])
+        self.assertEqual(templates[4]['lighting']['colors'],['FF1E8E','FF5E62','B938FF','4B4BFF','00E5FF','7A2BFF'])
+        self.assertEqual(templates[5]['lighting']['colors'],['E8F4FF','8ED8FF','32B8E8','6C8EFF'])
+        raw_slots=json.loads(CATALOG.read_text(encoding='utf-8'))['slots']
+        self.assertEqual(len(raw_slots),6)
+        self.assertTrue(all(slot is not None for slot in raw_slots))
 
     def test_system_catalog_never_uses_user_slots(self):
         before=self.store.export()
         remote=self.api.read('/api/templates')['templates']
-        self.assertEqual(len(remote),4)
+        self.assertEqual(len(remote),6)
         with patch.object(self.device,'lighting',side_effect=AssertionError('Unexpected write')):
             self.api.read('/api/templates')
         self.assertEqual(self.store.export(),before)
@@ -55,14 +63,17 @@ class SystemTemplateTests(unittest.TestCase):
         previous=self.device.state()['raw']
         payload=self.api.write('/api/templates/apply',{'id':2,'expected_raw':previous})
         self.assertEqual(payload['lighting']['colors'],system_template(2)['colors'])
-        self.assertEqual(payload['lighting']['mode'],'spin')
+        self.assertEqual(payload['lighting']['mode'],'breath')
         self.assertEqual(payload['lighting']['speed'],2)
         self.assertEqual(self.store.export(),original)
         self.assertTrue(payload['undo_available'])
         self.assertEqual(self.api.write('/api/lighting/undo',{})['lighting']['raw'],previous)
 
     def test_bad_template_id_is_rejected(self):
-        for bad in (0,5,6,'bad',True):
+        for valid in range(1,7):
+            with self.subTest(valid=valid):
+                self.assertIn('colors',system_template(valid))
+        for bad in (0,7,8,'bad',True):
             with self.subTest(bad=bad),self.assertRaises(MetaCubeError):
                 system_template(bad)
 

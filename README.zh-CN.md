@@ -444,7 +444,7 @@ metacube-rgb status
 - `metacube-rgb web` 的设备预览现在模拟顶部 RGB **圆环**。常亮固定，呼吸明暗变化，旋转绕圆心运动，关闭时熄灭；多色沿圆环分布，渐变开关控制柔和过渡/硬分段。动画是浏览器模拟，不能证明真实灯带的运动路径与速度。
 - 旋转模式、多色、方向、循环、过渡默认可写。之前只在改变速度后出现 LED 不亮，断电恢复；当时的 v2.1.3 默认禁止写入 **speed != 2**，但当前 v2.4.4 已调整为默认允许原厂 0–10 整数档，并保留首次风险确认及备份。
 - Web 编辑器的速度滑块默认禁用，并以 `2` 为基准；如果当前固件速度不是 2，编辑器会将 `2` 暂存为待应用草稿，不会自动写入硬件。
-- `metacube_rgb/system_templates.json` 内置 4 套只读模板；`GET /api/templates` 可列出，`POST /api/templates/apply`（带 Bearer Token）可按 ID 应用。`metacube-rgb template list` / `metacube-rgb template apply 2` 也支持命令行操作。
+- `metacube_rgb/system_templates.json` 内置 6 套只读模板；`GET /api/templates` 可列出，`POST /api/templates/apply`（带 Bearer Token）可按 ID 应用。`metacube-rgb template list` / `metacube-rgb template apply 2` 也支持命令行操作。
 - 原来的 `preset` 用户保存、导入、导出等操作不变；升级不会覆盖 `/var/lib/metacube-rgb/presets.json`。
 
 升级（当前 PVE 已安装 v2.1.0 驱动时无需重编译）：

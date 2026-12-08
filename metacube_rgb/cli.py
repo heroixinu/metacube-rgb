@@ -204,7 +204,7 @@ def main(argv=None):
                 print(json.dumps(system_templates(),indent=2,ensure_ascii=False))
             else:
                 if args.id is None:
-                    raise MetaCubeError('template apply requires an id (1..4)')
+                    raise MetaCubeError(f'template apply requires an id (1..{len(system_templates())})')
                 print(json.dumps(dev.lighting(system_template(args.id)),indent=2,ensure_ascii=False))
         elif args.command=='save':
             print('Saved:',save_boot_config(dev, include_button=not args.no_button))

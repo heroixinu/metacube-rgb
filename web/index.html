@@ -1,271 +1,613 @@
 <!doctype html>
-<html lang="zh-CN"><head>
-<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<meta name="color-scheme" content="dark"/><title>玄机中枢 · MetaCube Control</title>
-<link rel="stylesheet" href="/styles.css"/><script src="/app.js" defer></script>
-</head><body>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <meta name="color-scheme" content="dark"/>
+  <title>玄机中枢 · MetaCube Control</title>
+  <link rel="stylesheet" href="/styles.css"/>
+  <script src="/app.js" defer></script>
+</head>
+<body>
 <div class="shell">
-<aside class="sidebar">
-  <div class="brand"><span class="brand-symbol">M<span class="brand-point">.</span></span><span><strong>META<span class="accent">CUBE</span></strong><small>玄机中枢 · Linux 控制台</small></span></div>
-  <div class="side-device"><div class="side-device-ring"></div><span>MetaCube M11</span><small>M11 Series-HPT · PVE</small></div>
-  <nav class="navigation" aria-label="主导航">
-    <button class="nav-item selected" data-view="dashboard"><span class="nav-icon">◫</span> 控制总览 <span class="nav-line"></span></button>
-    <button class="nav-item" data-view="lighting"><span class="nav-icon">✺</span> RGB 光效</button>
-    <button class="nav-item" data-view="system"><span class="nav-icon">⚙</span> 性能与散热</button>
-    <button class="nav-item" data-view="diagnostics"><span class="nav-icon">⌁</span> 硬件诊断</button>
-    <button class="nav-item" data-view="settings"><span class="nav-icon">⊞</span> 系统配置</button>
-  </nav>
-  <div class="side-spacer"></div>
-  <div class="side-status"><span class="pulse-dot" id="deviceDot"></span><div><strong id="deviceStatus">连接中...</strong><small>本机 WMI 固件接口</small></div></div>
-  <div class="side-footer"><small>M11 Series-HPT · 本地 WMI</small></div>
-</aside>
-<main class="content">
-  <header class="topbar">
-    <div class="crumb"><span>玄机中枢</span><span class="crumb-slash">/</span><span id="pageBreadcrumb">控制总览</span></div>
-    <div class="top-actions">
-      <span class="live-tag top-live-status"><i></i><span id="dashConnection">等待连接</span></span>
-      <span class="console-timestamp top-sync-time" id="dashUpdated">尚未同步</span>
-      <span class="version-chip" id="versionChip">v2.5.0</span>
-      <button class="outline-button small" id="refreshButton">↻ 刷新设备</button>
-    </div>
-  </header>
-  <div class="page-container">
-  <section id="view-dashboard" class="view active console-view">
-    <div class="console-kpi-grid" aria-label="设备实时摘要">
-      <article class="console-kpi"><span class="kpi-icon green">⌁</span><div><small>设备连接</small><strong id="dashLinkState">连接中</strong></div></article>
-      <article class="console-kpi"><span class="kpi-icon orange">✺</span><div><small>当前光效模式</small><strong id="heroMode">—</strong></div></article>
-      <article class="console-kpi"><span class="kpi-icon orange">☼</span><div><small>RGB 亮度</small><strong id="heroBrightness">—</strong><div class="kpi-mini-track"><i id="dashBrightnessBar"></i></div></div></article>
-      <article class="console-kpi"><span class="kpi-icon cyan">◉</span><div><small>主风扇 / 小风扇</small><strong id="dashFanSummary">— RPM</strong></div></article>
-      <article class="console-kpi"><span class="kpi-icon orange">◈</span><div><small>性能模式</small><strong id="dashPerf">读取中</strong></div></article>
-      <article class="console-kpi"><span class="kpi-icon green">ϟ</span><div><small>AC 供电状态</small><strong id="dashAcState">查询中</strong></div></article>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-symbol" aria-hidden="true">M<span class="brand-point">.</span></span>
+      <span class="brand-copy">
+        <strong>META<span class="accent">CUBE</span></strong>
+        <small>玄机中枢 · Linux 控制台</small>
+      </span>
     </div>
 
-    <div class="console-primary-grid">
-      <div class="console-primary-column">
-        <article class="console-panel console-rgb-panel">
-          <div class="console-panel-head"><div class="panel-heading"><span class="panel-head-icon">✺</span><div><h2>RGB 光效控制</h2><small>机身顶部圆环 · 编辑预览不会自动写入固件</small></div></div><span class="outline-state" id="dashboardDraftText">读取配置中</span></div>
-          <div class="console-rgb-body">
-            <div class="console-ring-column">
-              <div class="dashboard-ring-stage" id="dashboardRingStage" data-mode="breath">
-                <div class="dashboard-device-case">
-                  <div class="preview-ring-assembly" id="dashboardRing" role="img" aria-label="顶部 RGB 圆环模拟预览">
-                    <div class="preview-ring-motion"><div class="preview-ring-haze"></div><div class="preview-ring-band"></div><div class="preview-ring-shimmer"></div></div>
-                    <div class="preview-ring-hole"></div>
-                  </div>
-                  <b>✦</b>
+    <div class="side-device">
+      <div class="side-device-ring" id="sideDeviceRing" aria-hidden="true"></div>
+      <span>MetaCube M11</span>
+      <small>M11 Series-HPT · PVE</small>
+    </div>
+
+    <nav class="navigation" aria-label="主导航">
+      <button class="nav-item selected" data-view="dashboard">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        </span>
+        <span>控制总览</span>
+      </button>
+      <button class="nav-item" data-view="lighting">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77"/></svg>
+        </span>
+        <span>RGB 光效</span>
+      </button>
+      <button class="nav-item" data-view="system">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12c0-2.5 2-4.5 4.5-4.5 1.8 0 3.2 1 3.7 2.5-1.7-.3-3.2.5-4.2 2"/><path d="M12 12c2.5 0 4.5 2 4.5 4.5 0 1.8-1 3.2-2.5 3.7.3-1.7-.5-3.2-2-4.2"/><path d="M12 12c0 2.5-2 4.5-4.5 4.5-1.8 0-3.2-1-3.7-2.5 1.7.3 3.2-.5 4.2-2"/><path d="M12 12c-2.5 0-4.5-2-4.5-4.5 0-1.8 1-3.2 2.5-3.7-.3 1.7.5 3.2 2 4.2"/><circle cx="12" cy="12" r="1.5"/></svg>
+        </span>
+        <span>性能与散热</span>
+      </button>
+      <button class="nav-item" data-view="diagnostics">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>
+        </span>
+        <span>硬件诊断</span>
+      </button>
+      <button class="nav-item" data-view="settings">
+        <span class="nav-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>
+        </span>
+        <span>系统配置</span>
+      </button>
+    </nav>
+
+    <div class="side-spacer"></div>
+    <div class="side-status">
+      <span class="pulse-dot" id="deviceDot"></span>
+      <div>
+        <strong id="deviceStatus">连接中...</strong>
+        <small>本机 WMI 固件接口</small>
+      </div>
+    </div>
+    <div class="side-footer"><small>M11 Series-HPT · 本地 WMI</small></div>
+  </aside>
+
+  <main class="content">
+    <header class="topbar">
+      <div class="crumb">
+        <span>玄机中枢</span>
+        <span class="crumb-slash">/</span>
+        <span id="pageBreadcrumb">控制总览</span>
+      </div>
+      <div class="top-actions">
+        <span class="live-tag top-live-status"><i></i><span id="dashConnection">等待连接</span></span>
+        <span class="console-timestamp top-sync-time" id="dashUpdated">尚未同步</span>
+        <span class="version-chip" id="versionChip">v2.5.0</span>
+        <button class="outline-button small icon-text-btn" id="refreshButton" type="button">
+          <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>刷新设备</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="page-container">
+      <!-- =================== 1. CONTROL OVERVIEW =================== -->
+      <section id="view-dashboard" class="view active console-view">
+        <div class="console-kpi-grid" aria-label="设备实时摘要">
+          <article class="console-kpi kpi-link" data-go="diagnostics" title="查看硬件诊断与 WMI 状态">
+            <span class="kpi-icon green" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg></span>
+            <div><small>设备连接</small><strong id="dashLinkState">连接中</strong></div>
+          </article>
+          <article class="console-kpi kpi-link" data-go="lighting" title="前往 RGB 光效工作台">
+            <span class="kpi-icon orange" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+            <div><small>当前光效模式</small><strong id="heroMode">—</strong></div>
+          </article>
+          <article class="console-kpi kpi-link" data-go="lighting" title="调整 RGB 亮度">
+            <span class="kpi-icon orange" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg></span>
+            <div><small>RGB 亮度</small><strong id="heroBrightness">—</strong><div class="kpi-mini-track"><i id="dashBrightnessBar"></i></div></div>
+          </article>
+          <article class="console-kpi kpi-link" data-go="system" title="查看风扇与温控">
+            <span class="kpi-icon cyan" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12c0-2.5 2-4.5 4.5-4.5 1.8 0 3.2 1 3.7 2.5-1.7-.3-3.2.5-4.2 2"/><path d="M12 12c2.5 0 4.5 2 4.5 4.5 0 1.8-1 3.2-2.5 3.7.3-1.7-.5-3.2-2-4.2"/><path d="M12 12c0 2.5-2 4.5-4.5 4.5-1.8 0-3.2-1-3.7-2.5 1.7.3 3.2-.5 4.2-2"/><path d="M12 12c-2.5 0-4.5-2-4.5-4.5 0-1.8 1-3.2 2.5-3.7-.3 1.7.5 3.2 2 4.2"/><circle cx="12" cy="12" r="1.4"/></svg></span>
+            <div><small>主风扇 / 小风扇</small><strong id="dashFanSummary">— RPM</strong></div>
+          </article>
+          <article class="console-kpi kpi-link" data-go="system" title="切换主机性能模式">
+            <span class="kpi-icon orange" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span>
+            <div><small>性能模式</small><strong id="dashPerf">读取中</strong></div>
+          </article>
+          <article class="console-kpi kpi-link" data-go="system" title="查看供电状态">
+            <span class="kpi-icon green" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
+            <div><small>AC 供电状态</small><strong id="dashAcState">查询中</strong></div>
+          </article>
+        </div>
+
+        <div class="console-primary-grid">
+          <div class="console-primary-column">
+            <article class="console-panel console-rgb-panel">
+              <div class="console-panel-head">
+                <div class="panel-heading">
+                  <span class="panel-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22"/></svg></span>
+                  <div><h2>RGB 光效控制</h2><small>机身顶部圆环 · 编辑预览不会自动写入固件</small></div>
                 </div>
-                <span class="ring-preview-label"><i></i> 草稿预览 · 不代表实际灯效</span>
+                <span class="outline-state" id="dashboardDraftText">读取配置中</span>
               </div>
-              <div class="ring-quick-status"><span id="dashModeSummary">—</span><span id="dashPaletteCount">—</span></div>
-            </div>
-            <div class="console-control-column">
-              <div class="compact-control-label">光效模式 <small>修改后点击应用生效</small></div>
-              <div class="dashboard-mode-buttons"><button class="mode-tile" data-mode="breath"><span class="mode-glyph">◉</span><b>呼吸</b></button><button class="mode-tile" data-mode="steady"><span class="mode-glyph">⬢</span><b>常亮</b></button><button class="mode-tile" data-mode="spin"><span class="mode-glyph">⟳</span><b>旋转</b></button><button class="mode-tile" data-mode="off"><span class="mode-glyph">◌</span><b>关闭</b></button></div>
-              <div class="dashboard-control-list">
-                <div class="dashboard-control-row"><label for="dashBrightnessInput">☼ 光效亮度</label><input id="dashBrightnessInput" type="range" min="0" max="10" step="1" value="7"/><output id="dashBrightnessValue">—</output></div>
-                <div class="dashboard-control-row"><span>◷ 动效速度</span><span class="console-locked-speed" id="dashSpeedLabel">2 / 10 · 可调整</span></div>
-                <div class="dashboard-control-row"><span>⟳ 旋转方向</span><div class="dashboard-direction"><button data-direction="0">↻ 顺时针</button><button data-direction="1">↺ 逆时针</button></div></div>
-                <div class="dashboard-control-row"><span>◌ 色彩循环</span><span id="dashCycleLabel">—</span></div>
-                <div class="dashboard-control-row"><label for="dashTransitionInput">〰 平滑渐变</label><input id="dashTransitionInput" type="checkbox"/></div>
-              </div>
-              <div class="console-rgb-actions"><button class="primary-button" id="dashboardApplyButton" disabled>应用到设备 ↗</button><button class="outline-button" data-go="lighting">高级编辑 / HSV ↗</button></div>
-            </div>
-            <div class="console-palette-column"><div class="compact-control-label">配色序列 <small id="heroColors">—</small></div><div id="dashPaletteList" class="dashboard-palette-list"><span class="secondary-note">连接设备后显示</span></div><button class="outline-button small full" data-go="lighting">＋ 编辑颜色与顺序</button><p>最多 6 色 · 颜色编辑与预设管理在光效工作室中完成</p></div>
-          </div>
-        </article>
-        <article class="console-panel console-preset-panel"><div class="console-panel-head"><div class="panel-heading"><span class="panel-head-icon">◈</span><div><h2>光效模板与预设</h2><small>系统模板只读 · 用户预设独立保存</small></div></div><div class="console-presets-actions"><div class="mini-tabs"><button data-dashboard-presets="system" class="active">系统模板</button><button data-dashboard-presets="user">用户预设</button></div><button class="outline-button small" data-go="lighting">管理 ↗</button></div></div><div id="dashboardPresetCards" class="dashboard-preset-grid"><div class="secondary-note">正在载入光效预设…</div></div></article>
-        <div class="console-bottom-grid">
-          <article class="console-panel console-performance-panel"><div class="console-panel-head"><div class="panel-heading"><span class="panel-head-icon">◉</span><div><h2>性能模式</h2><small>OEM WMI 0x08 · 随固件写入开关控制</small></div></div><button class="panel-link" data-go="system">设置 ↗</button></div><div class="profile-row console-profile-row"><button data-profile="2" disabled><span>☾</span><b>静音</b><small>档位 2</small></button><button data-profile="1" disabled><span>◉</span><b>均衡</b><small>档位 1</small></button><button data-profile="0" disabled><span>✦</span><b>狂暴</b><small>档位 0</small></button></div><div class="console-panel-foot"><span id="dashProfileInfo">正在读取原厂性能档位</span></div></article>
-          <article class="console-panel console-fan-panel"><div class="console-panel-head"><div class="panel-heading"><span class="panel-head-icon">✺</span><div><h2>双风扇监控</h2><small>原厂 GET 0x14 · 每 2 秒</small></div></div><span class="read-only-pill">只读 · EC 自动温控</span></div><div class="dashboard-fan-grid"><div class="console-fan-box"><span>主风扇</span><strong><span id="dashMainFan">—</span> <small>RPM</small></strong><svg viewBox="0 0 240 54" preserveAspectRatio="none" aria-label="主风扇转速趋势"><polyline id="dashMainFanSpark" points=""/></svg></div><div class="console-fan-box"><span>小风扇</span><strong><span id="dashSmallFan">—</span> <small>RPM</small></strong><svg viewBox="0 0 240 54" preserveAspectRatio="none" aria-label="小风扇转速趋势"><polyline id="dashSmallFanSpark" points=""/></svg></div></div></article>
-        </div>
-      </div>
-      <div class="console-aside-column">
-        <article class="console-panel console-host-panel"><div class="console-panel-head"><div class="panel-heading"><span class="panel-head-icon">▣</span><div><h2>主机与固件信息</h2><small>Linux / PVE · 实时读取</small></div></div><button class="panel-link" data-go="system">详情 ↗</button></div><div class="console-host-info" id="dashboardHostInfo"><span>正在读取宿主机数据…</span></div><div class="console-host-status"><span><i class="status-light"></i> WMI 接口 <strong id="dashWmiStatus">检测中</strong></span><span>系统版本 <strong id="dashWebVersion">—</strong></span></div></article>
-        <article class="console-panel console-activity-panel"><div class="console-panel-head"><div class="panel-heading"><span class="panel-head-icon">☷</span><div><h2>本次会话事件</h2><small>仅记录当前页面内实际完成的操作</small></div></div></div><ol class="console-events" id="dashboardEvents"><li class="empty">暂无操作记录</li></ol></article>
-        <article class="console-panel console-resource-panel"><div class="console-panel-head"><div class="panel-heading"><span class="panel-head-icon">▥</span><div><h2>系统资源</h2><small>PVE 宿主机实时指标</small></div></div><button class="panel-link" data-go="system">更多 ↗</button></div><div class="dashboard-resource-grid">
-          <div class="dashboard-resource"><div class="resource-dial" id="dashCpuDial"><strong id="cpuMetric">—</strong><span>%</span></div><b>CPU</b><small id="cpuDetail">读取中</small><div class="progress"><span id="cpuBar"></span></div></div>
-          <div class="dashboard-resource"><div class="resource-dial" id="dashMemDial"><strong id="memMetric">—</strong><span>%</span></div><b>内存</b><small id="memDetail">读取中</small><div class="progress"><span id="memBar"></span></div></div>
-          <div class="dashboard-resource"><div class="resource-dial" id="dashDiskDial"><strong id="diskMetric">—</strong><span>%</span></div><b>磁盘</b><small id="diskDetail">读取中</small><div class="progress"><span id="diskBar"></span></div></div>
-        </div><div class="dashboard-temp-row">CPU 温度 <strong id="tempMetric">—</strong><span>°C</span><div class="progress"><span id="tempBar"></span></div><small id="tempDetail">依赖内核传感器</small></div></article>
-      </div>
-    </div>
-  </section>
-
-  <section class="view" id="view-lighting">
-    <div class="lighting-workbench-toolbar">
-      <div class="lighting-toolbar-info">
-        <strong class="lighting-toolbar-title">RGB 光效工作台</strong>
-        <div class="rgb-safety-notice workbench-protection" hidden="" id="rgbSafetyNotice" role="status" title="曾发生灯光停止输出、需完全断电恢复的情况。">原厂速度 0–10 档，速度 2 已实机验证；修改仅在点击应用后写入固件。</div>
-        <span class="lighting-draft-status" id="draftStateLabel">当前配置已同步</span>
-      </div>
-      <div class="rgb-actions workbench-actions">
-        <div class="rgb-action-buttons">
-          <button class="outline-button small" id="discardDraftButton">↺ 放弃未应用修改</button>
-          <button class="outline-button small" disabled="" id="undoLightingButton">撤销上一次应用</button>
-          <button class="outline-button small" id="inspectPacketButton">查看 WMI 数据包</button>
-        </div>
-      </div>
-    </div>
-    <div class="light-workbench-grid">
-      <article class="card effect-card workbench-mode">
-        <div class="card-heading"><div><h3>灯光模式</h3></div><span class="hint">选择运行模式</span></div>
-        <div class="mode-grid">
-          <button class="mode-tile" data-mode="breath"><span class="mode-glyph">◉</span><b>呼吸</b></button>
-          <button class="mode-tile" data-mode="steady"><span class="mode-glyph">⬢</span><b>常亮</b></button>
-          <button class="mode-tile" data-mode="spin"><span class="mode-glyph">⟳</span><b>旋转</b></button>
-          <button class="mode-tile" data-mode="off"><span class="mode-glyph">◌</span><b>关闭</b></button>
-        </div>
-      </article>
-      <article class="card parameters-card workbench-parameters">
-        <div class="card-heading"><div><h3>动态参数</h3></div><span class="hint">按原厂数据位定义</span></div>
-        <div class="control-group"><div class="control-line"><label for="brightnessInput">光效亮度 <small>原厂 0–10 档 · 写入值 = 档位 × 26（最高 255）</small></label><output id="brightnessValue">7 / 10</output></div><input id="brightnessInput" max="10" min="0" step="1" type="range" value="7"/></div>
-        <div class="control-group"><div class="control-line"><label for="speedInput">旋转 / 动效速度 <small>原厂 0–10 档 · 仅速度 2 已实机验证</small></label><output id="speedValue">2</output></div><input aria-describedby="rgbSafetyNotice" id="speedInput" max="10" min="0" step="1" type="range" value="2"/></div>
-        <div class="control-options"><div><strong>旋转方向</strong><small>旋转模式有效</small></div><div class="segmented"><button data-direction="0">↻ 顺时针</button><button data-direction="1">↺ 逆时针</button></div></div>
-        <div class="control-group"><div class="control-line"><label for="cycleInput">色彩循环级别</label><div class="cycle-action"><output id="cycleValue">0 / 11</output><button class="outline-button small" id="nextCycleButton">下一级 ↻</button></div></div><input id="cycleInput" max="11" min="0" step="1" type="range" value="0"/></div>
-        <div class="control-options last"><div><strong>渐变过渡</strong><small>多色切换时的平滑效果</small></div><label class="switch"><input id="transitionInput" type="checkbox"/><span class="switch-track"></span></label></div>
-      </article>
-      <article class="card preview-card workbench-preview">
-        <div class="card-heading"><div><h3>光效预览</h3></div><span class="hint">浏览器草稿模拟</span></div>
-        <div class="compact-preview-layout">
-          <div class="preview-stage" data-mode="breath" id="previewStage">
-            <div class="preview-ellipse e1"></div><div class="preview-ellipse e2"></div>
-            <div aria-label="MetaCube 顶部 RGB 圆环，效果仅供模拟" class="preview-device">
-              <div class="preview-device-top">
-                <div aria-label="RGB 圆环" class="preview-ring-assembly" id="previewRing" role="img">
-                  <div class="preview-ring-motion" id="previewRingMotion">
-                    <div class="preview-ring-haze"></div>
-                    <div class="preview-ring-band"></div>
-                    <div class="preview-ring-shimmer"></div>
+              <div class="console-rgb-body">
+                <div class="console-ring-column">
+                  <div class="dashboard-ring-stage" id="dashboardRingStage" data-mode="breath">
+                    <div class="dashboard-device-case">
+                      <div class="preview-ring-assembly" id="dashboardRing" role="img" aria-label="顶部 RGB 圆环模拟预览">
+                        <div class="preview-ring-motion"><div class="preview-ring-haze"></div><div class="preview-ring-band"></div><div class="preview-ring-shimmer"></div></div>
+                        <div class="preview-ring-hole"></div>
+                      </div>
+                      <b>✦</b>
+                    </div>
                   </div>
-                  <div class="preview-ring-hole"></div>
+                  <div class="ring-quick-status">
+                    <span class="ring-preview-label"><i></i> 草稿模拟</span>
+                    <span id="dashModeSummary">—</span>
+                    <span id="dashPaletteCount">—</span>
+                  </div>
+                </div>
+
+                <div class="console-control-column">
+                  <div class="compact-control-label">光效模式 <small>修改后点击应用生效</small></div>
+                  <div class="dashboard-mode-buttons">
+                    <button class="mode-tile" data-mode="breath" type="button">
+                      <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8" opacity=".4"/><circle cx="12" cy="12" r="4"/></svg></span>
+                      <b>呼吸</b>
+                    </button>
+                    <button class="mode-tile" data-mode="steady" type="button">
+                      <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5"/></svg></span>
+                      <b>常亮</b>
+                    </button>
+                    <button class="mode-tile" data-mode="spin" type="button">
+                      <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 8.5 15.5 8.5"/></svg></span>
+                      <b>旋转</b>
+                    </button>
+                    <button class="mode-tile" data-mode="off" type="button">
+                      <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+                      <b>关闭</b>
+                    </button>
+                  </div>
+                  <div class="dashboard-control-list">
+                    <div class="dashboard-control-row">
+                      <label for="dashBrightnessInput">光效亮度</label>
+                      <input id="dashBrightnessInput" type="range" min="0" max="10" step="1" value="7"/>
+                      <output id="dashBrightnessValue">—</output>
+                    </div>
+                    <div class="dashboard-control-row">
+                      <span>动效速度</span>
+                      <span class="console-locked-speed" id="dashSpeedLabel">2 / 10 · 可调整</span>
+                    </div>
+                    <div class="dashboard-control-row">
+                      <span>旋转方向</span>
+                      <div class="dashboard-direction">
+                        <button data-direction="0" type="button">顺时针</button>
+                        <button data-direction="1" type="button">逆时针</button>
+                      </div>
+                    </div>
+                    <div class="dashboard-control-row">
+                      <span>色彩循环</span>
+                      <div class="cycle-inline-ctrl">
+                        <span id="dashCycleLabel">—</span>
+                        <button class="outline-button tiny" id="dashCycleNextButton" type="button" title="切换下一循环级别">+1 ↻</button>
+                      </div>
+                    </div>
+                    <div class="dashboard-control-row">
+                      <label for="dashTransitionInput">平滑渐变</label>
+                      <label class="switch compact" aria-label="平滑渐变开关"><input id="dashTransitionInput" type="checkbox"/><span class="switch-track"></span></label>
+                    </div>
+                  </div>
+                  <div class="console-rgb-actions">
+                    <button class="primary-button" id="dashboardApplyButton" disabled type="button">应用到设备 ↗</button>
+                    <button class="outline-button" id="dashboardDiscardButton" hidden type="button" title="还原为当前固件配置">还原</button>
+                    <button class="outline-button" data-go="lighting" type="button">高级编辑 / HSV ↗</button>
+                  </div>
+                </div>
+
+                <div class="console-palette-column">
+                  <div class="compact-control-label">配色序列 <small id="heroColors">—</small></div>
+                  <div class="dash-palette-strip" id="dashPaletteStrip" aria-hidden="true"></div>
+                  <div id="dashPaletteList" class="dashboard-palette-list"><span class="secondary-note">连接设备后显示</span></div>
+                  <button class="outline-button small full" data-go="lighting" type="button">＋ 编辑颜色与顺序</button>
+                  <p>点击色块可复制 HEX · 颜色微调与预设管理在光效工作室完成</p>
                 </div>
               </div>
-              <span class="preview-device-mark">✦</span>
+            </article>
+
+            <article class="console-panel console-preset-panel">
+              <div class="console-panel-head">
+                <div class="panel-heading">
+                  <span class="panel-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 19 8 12 14 5 8 12 2"/><polyline points="5 12 12 18 19 12"/><polyline points="5 16 12 22 19 16"/></svg></span>
+                  <div><h2>光效模板与预设</h2><small>系统模板只读 · 点击卡片快速预览草稿</small></div>
+                </div>
+                <div class="console-presets-actions">
+                  <div class="mini-tabs">
+                    <button data-dashboard-presets="system" class="active" type="button">系统模板</button>
+                    <button data-dashboard-presets="user" type="button">用户预设</button>
+                  </div>
+                  <button class="outline-button small" data-go="lighting" type="button">管理 ↗</button>
+                </div>
+              </div>
+              <div id="dashboardPresetCards" class="dashboard-preset-grid"><div class="secondary-note">正在载入光效预设…</div></div>
+            </article>
+
+            <div class="console-bottom-grid">
+              <article class="console-panel console-performance-panel">
+                <div class="console-panel-head">
+                  <div class="panel-heading">
+                    <span class="panel-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span>
+                    <div><h2>性能模式</h2><small>OEM WMI 0x08 · 随固件写入开关控制</small></div>
+                  </div>
+                  <button class="panel-link" data-go="system" type="button">设置 ↗</button>
+                </div>
+                <div class="profile-row console-profile-row">
+                  <button data-profile="2" disabled type="button"><span>☾</span><b>静音</b><small>档位 2</small></button>
+                  <button data-profile="1" disabled type="button"><span>◉</span><b>均衡</b><small>档位 1</small></button>
+                  <button data-profile="0" disabled type="button"><span>✦</span><b>狂暴</b><small>档位 0</small></button>
+                </div>
+                <div class="console-panel-foot"><span id="dashProfileInfo">正在读取原厂性能档位</span></div>
+              </article>
+
+              <article class="console-panel console-fan-panel">
+                <div class="console-panel-head">
+                  <div class="panel-heading">
+                    <span class="panel-head-icon cyan" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12c0-2.5 2-4.5 4.5-4.5 1.8 0 3.2 1 3.7 2.5-1.7-.3-3.2.5-4.2 2"/><path d="M12 12c2.5 0 4.5 2 4.5 4.5 0 1.8-1 3.2-2.5 3.7.3-1.7-.5-3.2-2-4.2"/><path d="M12 12c0 2.5-2 4.5-4.5 4.5-1.8 0-3.2-1-3.7-2.5 1.7.3 3.2-.5 4.2-2"/><path d="M12 12c-2.5 0-4.5-2-4.5-4.5 0-1.8 1-3.2 2.5-3.7-.3 1.7.5 3.2 2 4.2"/></svg></span>
+                    <div><h2>双风扇监控</h2><small>原厂 GET 0x14 · 每 2 秒</small></div>
+                  </div>
+                  <span class="read-only-pill">只读 · EC 自动温控</span>
+                </div>
+                <div class="dashboard-fan-grid">
+                  <div class="console-fan-box">
+                    <div class="fan-box-head"><span>主风扇</span><small class="fan-minmax" id="dashMainFanRange">—</small></div>
+                    <strong><span id="dashMainFan">—</span> <small>RPM</small></strong>
+                    <svg viewBox="0 0 240 54" preserveAspectRatio="none" aria-label="主风扇转速趋势">
+                      <defs><linearGradient id="dashMainFanFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#52d8eb" stop-opacity="0.28"/><stop offset="100%" stop-color="#52d8eb" stop-opacity="0"/></linearGradient></defs>
+                      <polygon id="dashMainFanArea" fill="url(#dashMainFanFill)" points=""/>
+                      <polyline id="dashMainFanSpark" points=""/>
+                    </svg>
+                  </div>
+                  <div class="console-fan-box">
+                    <div class="fan-box-head"><span>小风扇</span><small class="fan-minmax" id="dashSmallFanRange">—</small></div>
+                    <strong><span id="dashSmallFan">—</span> <small>RPM</small></strong>
+                    <svg viewBox="0 0 240 54" preserveAspectRatio="none" aria-label="小风扇转速趋势">
+                      <defs><linearGradient id="dashSmallFanFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#eb9fc4" stop-opacity="0.28"/><stop offset="100%" stop-color="#eb9fc4" stop-opacity="0"/></linearGradient></defs>
+                      <polygon id="dashSmallFanArea" fill="url(#dashSmallFanFill)" points=""/>
+                      <polyline id="dashSmallFanSpark" points=""/>
+                    </svg>
+                  </div>
+                </div>
+              </article>
             </div>
           </div>
-          <div class="preview-commands">
-            <div class="preview-bottom"><div><small>预览配色</small><strong id="previewColorText">#50DCFA</strong></div><span id="previewModeText">呼吸模式</span></div>
-            <div aria-label="当前草稿参数" class="preview-parameter-summary">
-              <div class="preview-parameter-cell"><small>模式</small><strong id="previewSummaryMode">—</strong></div>
-              <div class="preview-parameter-cell"><small>颜色</small><strong id="previewSummaryCount">—</strong></div>
-              <div class="preview-parameter-cell"><small>亮度</small><strong id="previewSummaryBrightness">—</strong></div>
-              <div class="preview-parameter-cell"><small>速度</small><strong id="previewSummarySpeed">—</strong></div>
-            </div>
-            <p class="simulation-note">参考真实机身顶部圆环制作的模拟预览；真实灯珠位置、速度曲线与过渡由固件决定。</p>
-            <button class="primary-button full" id="applyLightingButton">应用到设备 ↗</button>
-            <p class="unsaved" id="unsavedHint">修改不会自动写入主板固件</p>
+
+          <div class="console-aside-column">
+            <article class="console-panel console-host-panel">
+              <div class="console-panel-head">
+                <div class="panel-heading">
+                  <span class="panel-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><line x1="7" y1="7" x2="7.01" y2="7"/><line x1="7" y1="17" x2="7.01" y2="17"/></svg></span>
+                  <div><h2>主机与固件信息</h2><small>Linux / PVE · 实时读取</small></div>
+                </div>
+                <button class="panel-link" data-go="system" type="button">详情 ↗</button>
+              </div>
+              <div class="console-host-info" id="dashboardHostInfo"><span>正在读取宿主机数据…</span></div>
+              <div class="console-host-status">
+                <span><span class="host-status-key"><i class="status-light"></i> WMI 接口</span><strong id="dashWmiStatus">检测中</strong></span>
+                <span><span class="host-status-key">系统版本</span><strong id="dashWebVersion">—</strong></span>
+              </div>
+            </article>
+
+            <article class="console-panel console-activity-panel">
+              <div class="console-panel-head">
+                <div class="panel-heading">
+                  <span class="panel-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span>
+                  <div><h2>本次会话事件</h2><small>仅记录当前页面内实际完成的操作</small></div>
+                </div>
+              </div>
+              <ol class="console-events" id="dashboardEvents"><li class="empty">暂无操作记录</li></ol>
+            </article>
+
+            <article class="console-panel console-resource-panel">
+              <div class="console-panel-head">
+                <div class="panel-heading">
+                  <span class="panel-head-icon cyan" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></span>
+                  <div><h2>系统资源</h2><small>PVE 宿主机实时指标</small></div>
+                </div>
+                <button class="panel-link" data-go="system" type="button">更多 ↗</button>
+              </div>
+              <div class="dashboard-resource-grid">
+                <div class="dashboard-resource"><div class="resource-dial" id="dashCpuDial"><strong id="cpuMetric">—</strong><span>%</span></div><b>CPU</b><small id="cpuDetail">读取中</small><div class="progress hidden-progress"><span id="cpuBar"></span></div></div>
+                <div class="dashboard-resource"><div class="resource-dial" id="dashMemDial"><strong id="memMetric">—</strong><span>%</span></div><b>内存</b><small id="memDetail">读取中</small><div class="progress hidden-progress"><span id="memBar"></span></div></div>
+                <div class="dashboard-resource"><div class="resource-dial" id="dashDiskDial"><strong id="diskMetric">—</strong><span>%</span></div><b>磁盘</b><small id="diskDetail">读取中</small><div class="progress hidden-progress"><span id="diskBar"></span></div></div>
+              </div>
+              <div class="dashboard-temp-row">
+                <span class="temp-label">CPU 温度</span>
+                <strong id="tempMetric">—</strong><span>°C</span>
+                <div class="progress thermal-progress"><span id="tempBar"></span></div>
+                <small id="tempDetail">依赖内核传感器</small>
+              </div>
+            </article>
           </div>
         </div>
-      </article>
-      <article class="card color-card workbench-palette">
-        <div class="card-heading"><div><h3>自定义配色 <span class="light-detail">最多 6 色</span></h3></div><button class="outline-button small" id="addColorButton">＋ 添加颜色</button></div>
-        <div class="color-editor" id="colorEditor"></div>
-        <div class="color-presets"><span>快速设置第一色</span><button aria-label="红色" data-quick-color="FF5656"></button><button aria-label="橙色" data-quick-color="FFA940"></button><button aria-label="黄色" data-quick-color="FFE274"></button><button aria-label="绿色" data-quick-color="6CE8BA"></button><button aria-label="青蓝色" data-quick-color="50DCFA"></button><button aria-label="紫色" data-quick-color="8057FF"></button><button aria-label="粉色" data-quick-color="FF78C2"></button></div>
-      </article>
-      <article class="card preset-hub-card">
-        <div class="card-heading preset-hub-heading"><div><h3>光效预设中心</h3></div><span class="hint">系统模板 4 组 · 用户预设 5 槽</span></div>
-        <div aria-label="光效预设类型" class="preset-hub-tabs" role="tablist">
-          <button aria-controls="lighting-preset-system" aria-selected="true" class="preset-hub-tab active" data-lighting-presets="system" role="tab" type="button">系统模板</button>
-          <button aria-controls="lighting-preset-user" aria-selected="false" class="preset-hub-tab" data-lighting-presets="user" role="tab" type="button">用户预设</button>
-        </div>
-        <article class="card preset-card system-presets-card preset-hub-pane" id="lighting-preset-system" role="tabpanel">
-          <div class="card-heading"><div><h3>系统光效模板</h3></div><span class="hint">内置 · 只读</span></div>
-          <div class="preset-list" id="systemTemplateList"><span class="secondary-note">正在载入系统模板...</span></div>
-          <p class="secondary-note preset-hub-description">内置 4 套配色可预览、载入编辑器或直接应用，不会覆盖用户预设槽位。</p>
-        </article>
-        <article class="card preset-card preset-hub-pane" hidden="" id="lighting-preset-user" role="tabpanel">
-          <div class="card-heading"><div><h3>用户自定义预设</h3></div><span class="hint">5 个槽位</span></div>
-          <div class="preset-toolbar"><button class="outline-button small" id="exportPresetsButton">导出 JSON</button><button class="outline-button small" id="importPresetsButton">导入 JSON</button><input accept="application/json,.json" hidden="" id="importPresetsFile" type="file"/></div>
-          <div class="preset-list" id="presetList"></div>
-          <p class="secondary-note preset-hub-description">「保存草稿」和「载入编辑器」仅本地操作；点击「立即应用」才会写入主板。</p>
-        </article>
-      </article>
-      <article class="card packet-card" hidden="" id="packetCard">
-        <div class="card-heading"><div><h3>原厂 32 字节数据包预检</h3></div><button class="outline-button small" id="closePacketButton">关闭</button></div>
-        <p class="secondary-note">仅生成预计的 SET 数据，不会发送到 EC。头部 00FB000F；保留未知保留区。</p>
-        <pre class="packet-data" id="packetText">请先编辑灯光配置</pre>
-      </article>
-    </div>
-  </section>
+      </section>
 
-  <section id="view-system" class="view">
-    <div class="system-grid">
-      <article class="card wide fan-monitor-card">
-        <div class="card-heading"><div><h3>原厂风扇转速</h3></div><span class="hint">每 2 秒刷新 · 原厂同源</span></div>
-        <p class="section-copy">对应原版性能页的主风扇和小风扇转速，只读不改变 EC 温控策略。</p>
-        <div class="fan-rpm-grid">
-          <div class="fan-rpm-item"><small>主风扇 · 原厂主通道</small><div class="fan-rpm-number"><strong id="mainFanRpm">--</strong><span>RPM</span></div><svg class="fan-spark" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="主风扇最近一分钟转速趋势"><polyline id="mainFanSpark" points=""/></svg></div>
-          <div class="fan-rpm-item"><small>小风扇 · 原厂辅助通道</small><div class="fan-rpm-number"><strong id="smallFanRpm">--</strong><span>RPM</span></div><svg class="fan-spark" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="小风扇最近一分钟转速趋势"><polyline id="smallFanSpark" points=""/></svg></div>
+      <!-- =================== 2. RGB LIGHT WORKBENCH =================== -->
+      <section class="view" id="view-lighting">
+        <div class="lighting-workbench-toolbar">
+          <div class="lighting-toolbar-info">
+            <strong class="lighting-toolbar-title">RGB 光效工作台</strong>
+            <div class="rgb-safety-notice workbench-protection" hidden="" id="rgbSafetyNotice" role="status" title="曾发生灯光停止输出、需完全断电恢复的情况。">原厂速度 0–10 档，速度 2 已实机验证；修改仅在点击应用后写入固件。</div>
+            <span class="lighting-draft-status" id="draftStateLabel">当前配置已同步</span>
+          </div>
+          <div class="rgb-actions workbench-actions">
+            <div class="rgb-action-buttons">
+              <button class="outline-button small" id="discardDraftButton" type="button">↺ 放弃未应用修改</button>
+              <button class="outline-button small" disabled="" id="undoLightingButton" type="button">撤销上一次应用</button>
+              <button class="outline-button small" id="inspectPacketButton" type="button">查看 WMI 数据包</button>
+            </div>
+          </div>
         </div>
-        <p class="fan-autocontrol-note">原厂性能页只提供风扇 RPM 监控，转速由主板 EC 自动温控管理，不提供手动 PWM 覆盖。</p>
-        <p id="fanSourceNote" class="secondary-note" role="status">等待原厂 WMI 只读查询…</p>
-      </article>
-      <article class="card">
-        <div class="card-heading"><div><h3>主机性能模式</h3></div><span id="platformBadge" class="locked-badge">默认锁定</span></div>
-        <p class="section-copy">原厂提供静音 / 均衡 / 狂暴三档。狂暴模式要求 AC 供电在线，风扇仍由 EC 自动控制。</p>
-        <div class="profile-row"><button data-profile="2"><span>☾</span><b>静音</b><small>档位 2</small></button><button data-profile="1"><span>◉</span><b>均衡</b><small>档位 1</small></button><button data-profile="0"><span>✦</span><b>狂暴</b><small>档位 0</small></button></div>
-        <div class="profile-info"><span id="profileCurrent">当前档位：等待原厂 WMI 读取</span><span id="acPowerStatus">供电状态：检测中</span></div>
-        <label class="turbo-preference-row" for="turboSkipConfirm"><input type="checkbox" id="turboSkipConfirm"/><span>切换狂暴模式时不再提示 <small>AC 供电检查始终保留</small></span></label>
-      </article>
-      <article class="card">
-        <div class="card-heading"><div><h3>按键灯亮度</h3></div><span id="buttonValue" class="hint">—</span></div>
-        <p class="section-copy">原厂 WMI 0x19 提供 0–3 级独立按键背光亮度，与顶部 RGB 圆环相互独立。</p>
-        <div class="button-levels"><button data-button-level="0">关闭</button><button data-button-level="1">低</button><button data-button-level="2">中</button><button data-button-level="3">高</button></div>
-        <p class="secondary-note">点击档位直接写入固件并回读校验；若当前固件不支持按键灯会返回具体错误。</p>
-      </article>
-      <article class="card wide"><div class="card-heading"><div><h3>主机信息</h3></div><span class="hint">Linux 实时获取</span></div><div class="info-grid" id="systemInfo"><span>正在读取...</span></div></article>
-      <article class="card wide"><div class="card-heading"><div><h3>硬件温度监控</h3></div><span class="hint">按 CPU、内存、SSD、网卡归类 · 悬停查看来源</span></div><div class="sensor-grid" id="sensorList"><span>正在读取...</span></div></article>
-    </div>
-  </section>
 
-  <section id="view-diagnostics" class="view">
-    <div class="card"><div class="diagnostic-header"><div><h3>原厂 WMI 能力检测</h3><p>查询可能暂不被 MetaCube 固件支持的功能，只在手动点击后执行。</p></div><button class="outline-button" id="probeOemButton">开始只读检测 ↗</button></div><div id="oemList" class="diag-list"><div class="empty-diag">未执行检测 · 不会自动调用这些固件方法</div></div></div>
-    <div class="card safety-card"><h3>为什么部分功能保持只读？</h3><p>从原厂 Windows 程序中可以识别 GPU 混显/独显、Fn Lock、触摸板锁、键盘 RGB、CPU 功耗等 WMI 函数编号，但这不代表当前 MetaCube M11 实际具备对应硬件或在 PVE 宿主机上安全可写。Web 端保留能力探测与状态展示，未验证硬件保持只读边界。</p></div>
-  </section>
+        <div class="light-workbench-grid">
+          <article class="card effect-card workbench-mode">
+            <div class="card-heading"><div><h3>灯光模式</h3></div><span class="hint">选择运行模式</span></div>
+            <div class="mode-grid">
+              <button class="mode-tile" data-mode="breath" type="button">
+                <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5" opacity=".4"/><circle cx="12" cy="12" r="4.5"/></svg></span>
+                <b>呼吸</b>
+                <small>柔和明暗呼吸</small>
+              </button>
+              <button class="mode-tile" data-mode="steady" type="button">
+                <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5"/></svg></span>
+                <b>常亮</b>
+                <small>静态恒亮光效</small>
+              </button>
+              <button class="mode-tile" data-mode="spin" type="button">
+                <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 8.5 15.5 8.5"/></svg></span>
+                <b>旋转</b>
+                <small>环绕流光追逐</small>
+              </button>
+              <button class="mode-tile" data-mode="off" type="button">
+                <span class="mode-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+                <b>关闭</b>
+                <small>熄灭顶部灯环</small>
+              </button>
+            </div>
+          </article>
 
-  <section id="view-settings" class="view">
-    <div class="settings-grid">
-      <article class="card">
-        <div class="card-heading"><div><h3>固件写入与安全开关</h3></div><span id="cfgKernelStatus" class="locked-badge">读取中</span></div>
-        <div class="setting-list">
-          <label class="setting-switch-row" for="cfgFirmwareWrites"><div><strong>允许写入主机固件</strong><small>同时控制 RGB 灯光、性能模式（0x08）与按键灯（0x19）；内核支持时自动热切换 allow_writes</small></div><span class="switch"><input type="checkbox" id="cfgFirmwareWrites"/><span class="switch-track"></span></span></label>
-          <label class="setting-switch-row" for="cfgLockSpeed"><div><strong>锁定 RGB 动效速度为安全值 2</strong><small>仅允许已实机验证的速度 2；取消锁定后可使用原厂 0–10 档位</small></div><span class="switch"><input type="checkbox" id="cfgLockSpeed"/><span class="switch-track"></span></span></label>
-          <label class="setting-switch-row" for="cfgExperimentalOem"><div><strong>诊断页启用键盘 WMI 只读探测</strong><small>允许在硬件诊断页读取 0x10 / 0x12；部分固件返回 ACPI 不支持</small></div><span class="switch"><input type="checkbox" id="cfgExperimentalOem"/><span class="switch-track"></span></span></label>
-          <label class="setting-switch-row" for="cfgTurboNeverTips"><div><strong>切换狂暴模式时不再弹出确认框</strong><small>对应原厂 NeverTips 选项；AC 交流供电在线检查始终强制保留</small></div><span class="switch"><input type="checkbox" id="cfgTurboNeverTips"/><span class="switch-track"></span></span></label>
+          <article class="card parameters-card workbench-parameters">
+            <div class="card-heading"><div><h3>动态参数</h3></div><span class="hint">按原厂数据位定义</span></div>
+            <div class="control-group"><div class="control-line"><label for="brightnessInput">光效亮度 <small>原厂 0–10 档 · 写入值 = 档位 × 26（最高 255）</small></label><output id="brightnessValue">7 / 10</output></div><input id="brightnessInput" max="10" min="0" step="1" type="range" value="7"/></div>
+            <div class="control-group"><div class="control-line"><label for="speedInput">旋转 / 动效速度 <small>原厂 0–10 档 · 仅速度 2 已实机验证</small></label><output id="speedValue">2</output></div><input aria-describedby="rgbSafetyNotice" id="speedInput" max="10" min="0" step="1" type="range" value="2"/></div>
+            <div class="control-options"><div><strong>旋转方向</strong><small>旋转模式有效</small></div><div class="segmented"><button data-direction="0" type="button">↻ 顺时针</button><button data-direction="1" type="button">↺ 逆时针</button></div></div>
+            <div class="control-group"><div class="control-line"><label for="cycleInput">色彩循环级别</label><div class="cycle-action"><output id="cycleValue">0 / 11</output><button class="outline-button small" id="nextCycleButton" type="button">下一级 ↻</button></div></div><input id="cycleInput" max="11" min="0" step="1" type="range" value="0"/></div>
+            <div class="control-options last"><div><strong>渐变过渡</strong><small>多色切换时的平滑效果</small></div><label class="switch"><input id="transitionInput" type="checkbox"/><span class="switch-track"></span></label></div>
+          </article>
+
+          <article class="card preview-card workbench-preview">
+            <div class="card-heading"><div><h3>光效预览</h3></div><span class="hint">浏览器草稿模拟</span></div>
+            <div class="compact-preview-layout">
+              <div class="preview-stage" data-mode="breath" id="previewStage">
+                <div class="preview-ellipse e1"></div><div class="preview-ellipse e2"></div>
+                <div aria-label="MetaCube 顶部 RGB 圆环，效果仅供模拟" class="preview-device">
+                  <div class="preview-device-top">
+                    <div aria-label="RGB 圆环" class="preview-ring-assembly" id="previewRing" role="img">
+                      <div class="preview-ring-motion" id="previewRingMotion">
+                        <div class="preview-ring-haze"></div>
+                        <div class="preview-ring-band"></div>
+                        <div class="preview-ring-shimmer"></div>
+                      </div>
+                      <div class="preview-ring-hole"></div>
+                    </div>
+                  </div>
+                  <span class="preview-device-mark">✦</span>
+                </div>
+              </div>
+              <div class="preview-commands">
+                <div class="preview-bottom"><div><small>预览配色</small><strong id="previewColorText">#50DCFA</strong></div><span id="previewModeText">呼吸模式</span></div>
+                <div aria-label="当前草稿参数" class="preview-parameter-summary">
+                  <div class="preview-parameter-cell"><small>模式</small><strong id="previewSummaryMode">—</strong></div>
+                  <div class="preview-parameter-cell"><small>颜色</small><strong id="previewSummaryCount">—</strong></div>
+                  <div class="preview-parameter-cell"><small>亮度</small><strong id="previewSummaryBrightness">—</strong></div>
+                  <div class="preview-parameter-cell"><small>速度</small><strong id="previewSummarySpeed">—</strong></div>
+                </div>
+                <p class="simulation-note">参考真实机身顶部圆环制作的模拟预览；真实灯珠位置、速度曲线与过渡由固件决定。</p>
+                <button class="primary-button full" id="applyLightingButton" type="button">应用到设备 ↗</button>
+                <p class="unsaved" id="unsavedHint">修改不会自动写入主板固件</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="card color-card workbench-palette">
+            <div class="card-heading">
+              <div><h3>自定义配色 <span class="light-detail">最多 6 色 · 展开单色可调节 RGB / HSV</span></h3></div>
+              <div class="palette-head-actions">
+                <button class="outline-button small" id="reverseColorsButton" type="button" title="反转颜色排列顺序">⇄ 反转顺序</button>
+                <button class="outline-button small" id="addColorButton" type="button">＋ 添加颜色</button>
+              </div>
+            </div>
+            <div class="palette-gradient-strip" id="paletteGradientStrip" aria-hidden="true"></div>
+            <div class="color-editor" id="colorEditor"></div>
+            <div class="color-presets"><span>快速设置第一色</span><button aria-label="红色" data-quick-color="FF5656" type="button"></button><button aria-label="橙色" data-quick-color="FFA940" type="button"></button><button aria-label="黄色" data-quick-color="FFE274" type="button"></button><button aria-label="绿色" data-quick-color="6CE8BA" type="button"></button><button aria-label="青蓝色" data-quick-color="50DCFA" type="button"></button><button aria-label="紫色" data-quick-color="8057FF" type="button"></button><button aria-label="粉色" data-quick-color="FF78C2" type="button"></button></div>
+          </article>
+
+          <article class="card preset-hub-card">
+            <div class="card-heading preset-hub-heading"><div><h3>光效预设中心</h3></div><span class="hint">系统模板 6 组 · 用户预设 5 槽</span></div>
+            <div aria-label="光效预设类型" class="preset-hub-tabs" role="tablist">
+              <button aria-controls="lighting-preset-system" aria-selected="true" class="preset-hub-tab active" data-lighting-presets="system" role="tab" type="button">系统模板</button>
+              <button aria-controls="lighting-preset-user" aria-selected="false" class="preset-hub-tab" data-lighting-presets="user" role="tab" type="button">用户预设</button>
+            </div>
+            <article class="card preset-card system-presets-card preset-hub-pane" id="lighting-preset-system" role="tabpanel">
+              <div class="card-heading"><div><h3>系统光效模板</h3></div><span class="hint">内置 · 只读</span></div>
+              <div class="preset-list" id="systemTemplateList"><span class="secondary-note">正在载入系统模板...</span></div>
+              <p class="secondary-note preset-hub-description">内置 6 套场景光效模板（只读），涵盖流光、呼吸、常亮与夜间静守，可预览、载入编辑器或直接应用，不会覆盖用户预设槽位。</p>
+            </article>
+            <article class="card preset-card preset-hub-pane" hidden="" id="lighting-preset-user" role="tabpanel">
+              <div class="card-heading"><div><h3>用户自定义预设</h3></div><span class="hint">5 个槽位</span></div>
+              <div class="preset-toolbar"><button class="outline-button small" id="exportPresetsButton" type="button">导出 JSON</button><button class="outline-button small" id="importPresetsButton" type="button">导入 JSON</button><input accept="application/json,.json" hidden="" id="importPresetsFile" type="file"/></div>
+              <div class="preset-list" id="presetList"></div>
+              <p class="secondary-note preset-hub-description">「保存草稿」和「载入编辑器」仅本地操作；点击「立即应用」才会写入主板。</p>
+            </article>
+          </article>
+
+          <article class="card packet-card" hidden="" id="packetCard">
+            <div class="card-heading"><div><h3>原厂 32 字节数据包预检</h3></div><button class="outline-button small" id="closePacketButton" type="button">关闭</button></div>
+            <p class="secondary-note">仅生成预计的 SET 数据，不会发送到 EC。头部 00FB000F；保留未知保留区。</p>
+            <pre class="packet-data" id="packetText">请先编辑灯光配置</pre>
+          </article>
         </div>
-      </article>
-      <article class="card">
-        <div class="card-heading"><div><h3>Web 服务监听配置</h3></div><span id="cfgRestartBadge" class="hint">已生效</span></div>
-        <p class="section-copy">持久化保存于宿主机配置文件，取代传统环境变量；修改地址或端口后重启 Web 服务即可生效。</p>
-        <div class="setting-field-grid">
-          <div class="setting-field"><label for="cfgWebHost">监听 IPv4 地址</label><input id="cfgWebHost" type="text" placeholder="0.0.0.0" autocomplete="off"/></div>
-          <div class="setting-field"><label for="cfgWebPort">监听端口（1–65535）</label><input id="cfgWebPort" type="number" min="1" max="65535" step="1" placeholder="8765"/></div>
+      </section>
+
+      <!-- =================== 3. PERFORMANCE & COOLING =================== -->
+      <section id="view-system" class="view">
+        <div class="system-grid">
+          <article class="card wide fan-monitor-card">
+            <div class="card-heading"><div><h3>原厂风扇转速</h3></div><span class="hint">每 2 秒刷新 · 原厂同源</span></div>
+            <p class="section-copy">对应原版性能页的主风扇和小风扇转速，只读不改变 EC 温控策略。</p>
+            <div class="fan-rpm-grid">
+              <div class="fan-rpm-item">
+                <div class="fan-rpm-head"><small>主风扇 · 原厂主通道</small><span class="fan-range-badge" id="mainFanRangeBadge">等待采样</span></div>
+                <div class="fan-rpm-number"><strong id="mainFanRpm">--</strong><span>RPM</span></div>
+                <svg class="fan-spark" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="主风扇最近一分钟转速趋势">
+                  <defs><linearGradient id="mainFanFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#52d8eb" stop-opacity="0.28"/><stop offset="100%" stop-color="#52d8eb" stop-opacity="0"/></linearGradient></defs>
+                  <polygon id="mainFanArea" fill="url(#mainFanFill)" points=""/>
+                  <polyline id="mainFanSpark" points=""/>
+                </svg>
+              </div>
+              <div class="fan-rpm-item">
+                <div class="fan-rpm-head"><small>小风扇 · 原厂辅助通道</small><span class="fan-range-badge" id="smallFanRangeBadge">等待采样</span></div>
+                <div class="fan-rpm-number"><strong id="smallFanRpm">--</strong><span>RPM</span></div>
+                <svg class="fan-spark" viewBox="0 0 240 54" preserveAspectRatio="none" role="img" aria-label="小风扇最近一分钟转速趋势">
+                  <defs><linearGradient id="smallFanFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#eb9fc4" stop-opacity="0.28"/><stop offset="100%" stop-color="#eb9fc4" stop-opacity="0"/></linearGradient></defs>
+                  <polygon id="smallFanArea" fill="url(#smallFanFill)" points=""/>
+                  <polyline id="smallFanSpark" points=""/>
+                </svg>
+              </div>
+            </div>
+            <div class="fan-meta-foot">
+              <p class="fan-autocontrol-note">原厂性能页只提供风扇 RPM 监控，转速由主板 EC 自动温控管理，不提供手动 PWM 覆盖。</p>
+              <p id="fanSourceNote" class="secondary-note" role="status">等待原厂 WMI 只读查询…</p>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-heading"><div><h3>主机性能模式</h3></div><span id="platformBadge" class="locked-badge">默认锁定</span></div>
+            <p class="section-copy">原厂提供静音 / 均衡 / 狂暴三档。狂暴模式要求 AC 供电在线，风扇仍由 EC 自动控制。</p>
+            <div class="profile-row">
+              <button data-profile="2" type="button"><span>☾</span><b>静音</b><small>档位 2</small></button>
+              <button data-profile="1" type="button"><span>◉</span><b>均衡</b><small>档位 1</small></button>
+              <button data-profile="0" type="button"><span>✦</span><b>狂暴</b><small>档位 0</small></button>
+            </div>
+            <div class="profile-info"><span id="profileCurrent">当前档位：等待原厂 WMI 读取</span><span id="acPowerStatus">供电状态：检测中</span></div>
+            <label class="turbo-preference-row" for="turboSkipConfirm"><input type="checkbox" id="turboSkipConfirm"/><span>切换狂暴模式时不再提示 <small>AC 供电检查始终保留</small></span></label>
+          </article>
+
+          <article class="card">
+            <div class="card-heading"><div><h3>按键灯亮度</h3></div><span id="buttonValue" class="hint">—</span></div>
+            <p class="section-copy">原厂 WMI 0x19 提供 0–3 级独立按键背光亮度，与顶部 RGB 圆环相互独立。</p>
+            <div class="button-levels">
+              <button data-button-level="0" type="button">关闭</button>
+              <button data-button-level="1" type="button">低</button>
+              <button data-button-level="2" type="button">中</button>
+              <button data-button-level="3" type="button">高</button>
+            </div>
+            <p class="secondary-note">点击档位直接写入固件并回读校验；若当前固件不支持按键灯会返回具体错误。</p>
+          </article>
+
+          <article class="card wide"><div class="card-heading"><div><h3>主机信息</h3></div><span class="hint">Linux 实时获取</span></div><div class="info-grid" id="systemInfo"><span>正在读取...</span></div></article>
+          <article class="card wide"><div class="card-heading"><div><h3>硬件温度监控</h3></div><span class="hint">按 CPU、内存、SSD、网卡归类 · 悬停查看来源</span></div><div class="sensor-grid" id="sensorList"><span>正在读取...</span></div></article>
         </div>
-        <div class="setting-meta-row"><span>当前服务运行绑定：<strong id="cfgActiveBind">—</strong></span></div>
-        <div class="setting-actions">
-          <button type="button" class="primary-button" id="saveWebConfigButton">保存监听配置 ↗</button>
-          <button type="button" class="outline-button" id="resetSettingsButton">恢复默认设置</button>
+      </section>
+
+      <!-- =================== 4. HARDWARE DIAGNOSTICS =================== -->
+      <section id="view-diagnostics" class="view">
+        <div class="card diag-main-card">
+          <div class="diagnostic-header">
+            <div>
+              <h3>原厂 WMI 能力检测</h3>
+              <p>查询可能暂不被 MetaCube 固件支持的功能，仅在手动点击后执行只读探针。</p>
+            </div>
+            <div class="diag-header-actions">
+              <button class="outline-button small" id="copyDiagButton" hidden type="button">复制诊断 JSON</button>
+              <button class="outline-button" id="probeOemButton" type="button">开始只读检测 ↗</button>
+            </div>
+          </div>
+          <div class="diag-summary-bar" id="diagSummaryBar" hidden></div>
+          <div id="oemList" class="diag-list"><div class="empty-diag">未执行检测 · 点击右上角「开始只读检测」按需查询全部 OEM WMI 通道</div></div>
         </div>
-      </article>
-      <article class="card">
-        <div class="card-heading"><div><h3>开机灯光与按键灯恢复</h3></div><span id="cfgBootStatus" class="hint">未配置</span></div>
-        <label class="setting-switch-row compact" for="cfgBootIncludeButton"><div><strong>保存开机配置时包含按键灯亮度</strong><small>与 Windows 原厂服务一致，开机同时恢复 0x0F 氛围灯与 0x19 按键灯</small></div><span class="switch"><input type="checkbox" id="cfgBootIncludeButton"/><span class="switch-track"></span></span></label>
-        <div id="bootConfigSummary" class="boot-summary-box">尚未保存开机恢复配置</div>
-        <div class="setting-actions">
-          <button type="button" class="outline-button" id="saveBootConfigButton">保存当前状态为开机配置</button>
-          <button type="button" class="primary-button" id="applyBootConfigButton">立即应用开机配置 ↗</button>
+        <div class="card safety-card">
+          <div class="card-heading"><div><h3>为什么部分功能保持只读？</h3></div><span class="hint">固件安全边界</span></div>
+          <p>从原厂 Windows 控制中心中可识别 GPU 混显/独显、Fn Lock、触摸板锁、键盘 RGB 与 CPU 功耗等 WMI 函数编号，但这并不意味着 MetaCube M11 实际具备对应硬件或在 PVE 宿主机上安全可写。</p>
+          <div class="safety-matrix">
+            <div class="safety-tier ok"><strong>已验证可写</strong><small>顶部 RGB 圆环 (0x0F)、性能档位 (0x08)、按键灯亮度 (0x19)</small></div>
+            <div class="safety-tier ro"><strong>原厂只读监控</strong><small>双风扇 RPM (0x14)、电源接口类型 (0x13)、固件温度传感器</small></div>
+            <div class="safety-tier guard"><strong>未验证隔离边界</strong><small>键盘 RGB / GPU 切换 / Fn 锁等笔记本功能仅作只读探测，禁止写入</small></div>
+          </div>
         </div>
-      </article>
-      <article class="card">
-        <div class="card-heading"><div><h3>RGB 写入前自动备份（最近 10 次）</h3></div><button type="button" class="outline-button small" id="refreshHistoryButton">↻ 刷新</button></div>
-        <div id="rgbHistoryList" class="history-list"><div class="empty-diag">暂无写入前自动备份记录</div></div>
-      </article>
+      </section>
+
+      <!-- =================== 5. SYSTEM CONFIGURATION =================== -->
+      <section id="view-settings" class="view">
+        <div class="settings-grid">
+          <article class="card">
+            <div class="card-heading"><div><h3>固件写入与安全开关</h3></div><span id="cfgKernelStatus" class="locked-badge">读取中</span></div>
+            <div class="setting-list">
+              <label class="setting-switch-row" for="cfgFirmwareWrites"><div><strong>允许写入主机固件</strong><small>同时控制 RGB 灯光、性能模式（0x08）与按键灯（0x19）；内核支持时自动热切换 allow_writes</small></div><span class="switch"><input type="checkbox" id="cfgFirmwareWrites"/><span class="switch-track"></span></span></label>
+              <label class="setting-switch-row" for="cfgLockSpeed"><div><strong>锁定 RGB 动效速度为安全值 2</strong><small>仅允许已实机验证的速度 2；取消锁定后可使用原厂 0–10 档位</small></div><span class="switch"><input type="checkbox" id="cfgLockSpeed"/><span class="switch-track"></span></span></label>
+              <label class="setting-switch-row" for="cfgExperimentalOem"><div><strong>诊断页启用键盘 WMI 只读探测</strong><small>允许在硬件诊断页读取 0x10 / 0x12；部分固件返回 ACPI 不支持</small></div><span class="switch"><input type="checkbox" id="cfgExperimentalOem"/><span class="switch-track"></span></span></label>
+              <label class="setting-switch-row" for="cfgTurboNeverTips"><div><strong>切换狂暴模式时不再弹出确认框</strong><small>对应原厂 NeverTips 选项；AC 交流供电在线检查始终强制保留</small></div><span class="switch"><input type="checkbox" id="cfgTurboNeverTips"/><span class="switch-track"></span></span></label>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-heading"><div><h3>Web 服务监听配置</h3></div><span id="cfgRestartBadge" class="hint">已生效</span></div>
+            <p class="section-copy">持久化保存于宿主机配置文件，取代传统环境变量；修改地址或端口后重启 Web 服务即可生效。</p>
+            <div class="setting-field-grid">
+              <div class="setting-field"><label for="cfgWebHost">监听 IPv4 地址</label><input id="cfgWebHost" type="text" placeholder="0.0.0.0" autocomplete="off"/></div>
+              <div class="setting-field"><label for="cfgWebPort">监听端口（1–65535）</label><input id="cfgWebPort" type="number" min="1" max="65535" step="1" placeholder="8765"/></div>
+            </div>
+            <div class="setting-meta-row"><span>当前服务运行绑定：<strong id="cfgActiveBind">—</strong></span></div>
+            <div class="setting-actions">
+              <button type="button" class="primary-button" id="saveWebConfigButton">保存监听配置 ↗</button>
+              <button type="button" class="outline-button" id="resetSettingsButton">恢复默认设置</button>
+            </div>
+            <div class="restart-cmd-box" id="cfgRestartCmdBox">
+              <span>重启命令：<code>sudo systemctl restart metacube-rgb-web</code></span>
+              <button type="button" class="outline-button tiny" id="copyRestartCmdButton">复制</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-heading"><div><h3>开机灯光与按键灯恢复</h3></div><span id="cfgBootStatus" class="hint">未配置</span></div>
+            <label class="setting-switch-row compact" for="cfgBootIncludeButton"><div><strong>保存开机配置时包含按键灯亮度</strong><small>与 Windows 原厂服务一致，开机同时恢复 0x0F 氛围灯与 0x19 按键灯</small></div><span class="switch"><input type="checkbox" id="cfgBootIncludeButton"/><span class="switch-track"></span></span></label>
+            <div id="bootConfigSummary" class="boot-summary-box">尚未保存开机恢复配置</div>
+            <div class="setting-actions">
+              <button type="button" class="outline-button" id="saveBootConfigButton">保存当前状态为开机配置</button>
+              <button type="button" class="primary-button" id="applyBootConfigButton">立即应用开机配置 ↗</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-heading"><div><h3>RGB 写入前自动备份（最近 10 次）</h3></div><button type="button" class="outline-button small" id="refreshHistoryButton">↻ 刷新</button></div>
+            <div id="rgbHistoryList" class="history-list"><div class="empty-diag">暂无写入前自动备份记录</div></div>
+          </article>
+        </div>
+      </section>
     </div>
-  </section>
-  </div>
-  <footer class="footer"><span>玄机中枢 · MetaCube Linux WMI</span><span>M11 Series-HPT · 开源控制中心</span></footer>
-</main></div>
-<dialog id="loginDialog" class="login-dialog"><form id="loginForm"><div class="login-symbol">M.</div><h2>连接到 MetaCube</h2><p>这是 PVE 宿主机控制接口。请输入服务器上生成的 Web 访问令牌。</p><label for="tokenInput">访问令牌</label><input id="tokenInput" type="password" autocomplete="off" placeholder="从 PVE 主机读取 web.token" required/><button type="submit" class="primary-button full">解锁控制台 ↗</button><small id="loginError"></small><div class="login-help">在宿主机执行：<code>sudo cat /etc/metacube-rgb/web.token</code></div></form></dialog>
+
+    <footer class="footer"><span>玄机中枢 · MetaCube Linux WMI</span><span>M11 Series-HPT · 开源控制中心</span></footer>
+  </main>
+</div>
+
+<dialog id="loginDialog" class="login-dialog">
+  <form id="loginForm">
+    <div class="login-symbol">M.</div>
+    <h2>连接到 MetaCube</h2>
+    <p>这是 PVE 宿主机控制接口。请输入服务器上生成的 Web 访问令牌。</p>
+    <label for="tokenInput">访问令牌</label>
+    <input id="tokenInput" type="password" autocomplete="off" placeholder="从 PVE 主机读取 web.token" required/>
+    <button type="submit" class="primary-button full">解锁控制台 ↗</button>
+    <small id="loginError"></small>
+    <div class="login-help">在宿主机执行：<code>sudo cat /etc/metacube-rgb/web.token</code></div>
+  </form>
+</dialog>
+
 <dialog id="turboConfirmDialog" class="turbo-confirm-dialog" aria-labelledby="turboConfirmTitle" aria-describedby="turboConfirmText">
   <div class="turbo-confirm-body">
     <span class="turbo-confirm-kicker">原厂性能模式</span>
@@ -275,5 +617,7 @@
     <div class="turbo-confirm-actions"><button type="button" id="turboConfirmCancel" class="outline-button">取消</button><button type="button" id="turboConfirmAccept" class="primary-button">确认切换</button></div>
   </div>
 </dialog>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-</body></html>
+</body>
+</html>

@@ -55,7 +55,7 @@ def run_view(page, api):
     assert page.locator('#dashPerf').inner_text()=='均衡'
     assert page.locator('#dashAcState').inner_text()=='已接入 AC'
     assert page.locator('#dashboardHostInfo .dashboard-host-row').count()==6
-    assert page.locator('#dashboardPresetCards .dashboard-preset-tile').count()==4
+    assert page.locator('#dashboardPresetCards .dashboard-preset-tile').count()==6
     assert not errors,(errors,async_errors)
     return errors,async_errors
 
@@ -79,7 +79,7 @@ def main():
         page.locator('#view-dashboard [data-dashboard-presets="user"]').click()
         assert page.get_by_text('暂无已保存的用户预设').count()==1
         page.locator('#view-dashboard [data-dashboard-presets="system"]').click()
-        assert page.locator('#dashboardPresetCards .dashboard-preset-tile').count()==4
+        assert page.locator('#dashboardPresetCards .dashboard-preset-tile').count()==6
         assert page.locator('#view-dashboard [data-profile="0"]').is_disabled()
         assert page.locator('#dashSpeedLabel').inner_text().find('可调整')>=0
         page.set_viewport_size({'width':390,'height':844})

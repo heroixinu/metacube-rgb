@@ -4,6 +4,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const labels = {breath:'呼吸',steady:'常亮',spin:'旋转',off:'关闭'};
 const oemNames = {system_mode:'主机性能模式',button_brightness:'按键灯亮度',fans_rpm:'CPU / GPU 风扇',gpu_mode:'GPU 模式',fn_lock:'Fn Lock',touchpad_lock:'触摸板锁定',keyboard_mode:'键盘 RGB 模式',keyboard_brightness:'键盘 RGB 亮度',ac_type:'供电接口',cpu_temperature_raw:'原厂温度读数'};
+const oemCmds = {system_mode:'0x08',button_brightness:'0x19',fans_rpm:'0x14',gpu_mode:'0x07',fn_lock:'0x05',touchpad_lock:'0x09',keyboard_mode:'0x10',keyboard_brightness:'0x12',ac_type:'0x13',cpu_temperature_raw:'0x16'};
 const M = {token:sessionStorage.getItem('metacube-token')||'', live:null,draft:null,dirty:false,templates:[],presets:Array(5).fill(null),tab:'dashboard',oem:null,settings:null,history:[],busy:false,online:false,demo:false,baselineRaw:null,undoAvailable:false,presetView:'system',events:[]};
 function advancedRgbLocked(){return Boolean(M.live&&!M.live.speed_customization_enabled);}
 function draftRequiresExperimental(s){return Boolean(s&&s.speed!==2);}
@@ -31,7 +32,23 @@ function showLogin(error=''){$('#loginError').textContent=error;const dialog=$('
 function hideLogin(){if($('#loginDialog').open)$('#loginDialog').close();}
 let toastTimer;
 function toast(message, isError=false){const el=$('#toast');el.textContent=message;el.classList.toggle('error',isError);el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4400);}
+async function copyText(text, okMsg='已复制到剪贴板'){
+  try{
+    if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);toast(okMsg);return;}
+  }catch(_){}
+  const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';
+  document.body.append(area);area.select();
+  try{document.execCommand('copy');toast(okMsg);}catch(_){toast('复制失败，请手动选中复制',true);}
+  area.remove();
+}
 function fmtSize(bytes){if(bytes===null||bytes===undefined)return '—';const unit=bytes>=2**30?'GB':'MB';return (bytes/(unit==='GB'?2**30:2**20)).toFixed(1)+' '+unit;}
+function setRangeFill(el){
+  if(!el)return;
+  const min=Number(el.min||0), max=Number(el.max||100), val=Number(el.value||0);
+  const pct=max>min?Math.max(0,Math.min(100,((val-min)/(max-min))*100)):0;
+  el.style.setProperty('--slider-pct',pct.toFixed(1)+'%');
+}
+function updateAllRangeFills(){$$('input[type="range"]').forEach(setRangeFill);}
 function setDot(ok){
   M.online=ok;$('#deviceDot').classList.toggle('online',ok);$('#deviceStatus').textContent=ok?'WMI 已连接':'硬件未连接';
   $('#dashConnection').textContent=ok?'已连接':'连接断开';
@@ -49,6 +66,31 @@ function logActivity(description){
     row.append(bullet,msg,time);list.append(row);
   }
 }
+function lightingMatches(a,b){
+  if(!a||!b)return false;
+  return a.mode===b.mode && a.brightness===b.brightness && a.speed===b.speed &&
+    a.direction===b.direction && a.cycle===b.cycle && a.transition===b.transition &&
+    a.colors?.length===b.colors?.length && a.colors.every((c,i)=>c===b.colors[i]);
+}
+function draftDiffSummary(){
+  if(!M.draft||!M.live)return [];
+  const changes=[];
+  if(M.draft.mode!==M.live.mode)changes.push('模式');
+  if(M.draft.brightness!==M.live.brightness)changes.push('亮度');
+  if(M.draft.speed!==M.live.speed)changes.push('速度');
+  if(M.draft.direction!==M.live.direction)changes.push('方向');
+  if(M.draft.cycle!==M.live.cycle)changes.push('循环');
+  if(Boolean(M.draft.transition)!==Boolean(M.live.transition))changes.push('渐变');
+  if(JSON.stringify(M.draft.colors)!==JSON.stringify(M.live.colors))changes.push('配色');
+  return changes;
+}
+function setSideRing(state){
+  const el=$('#sideDeviceRing');if(!el||!state)return;
+  const palette=state.mode==='off'?'conic-gradient(from -90deg, #1d2432 0deg 360deg)':ringGradientFor(state.colors,Boolean(state.transition));
+  const intensity=state.mode==='off'?0.28:Math.max(0.35,Math.min(1,state.brightness/255));
+  el.style.setProperty('--ring-palette',palette);
+  el.style.setProperty('--ring-intensity',String(intensity));
+}
 function setDashboardRing(state){
   const ring=$('#dashboardRing'),stage=$('#dashboardRingStage');
   if(!ring||!stage||!state)return;
@@ -62,14 +104,22 @@ function setDashboardRing(state){
   ring.setAttribute('aria-label',`${labels[state.mode]||'未知'} · ${state.colors.length} 色 RGB 圆环`);
 }
 function renderDashboardPalette(){
+  const strip=$('#dashPaletteStrip');
+  const wbStrip=$('#paletteGradientStrip');
+  const grad=M.draft?gradientFor(M.draft.colors,Boolean(M.draft.transition)):'#1a2333';
+  if(strip)strip.style.background=grad;
+  if(wbStrip)wbStrip.style.background=grad;
   const list=$('#dashPaletteList');list.replaceChildren();
   if(!M.draft)return;
   M.draft.colors.forEach((color,i)=>{
-    const item=document.createElement('div');item.className='dashboard-color-item';
+    const item=document.createElement('button');item.type='button';item.className='dashboard-color-item';
+    item.title=`点击复制 #${color}`;
     const swatch=document.createElement('span');swatch.className='dashboard-color-swatch';swatch.style.background='#'+color;
-    const name=document.createElement('small');name.textContent='颜色 '+(i+1);
+    const name=document.createElement('small');name.textContent=`C${i+1}`;
     const hex=document.createElement('b');hex.textContent=color;
-    item.append(swatch,name,hex);list.append(item);
+    item.append(swatch,name,hex);
+    item.addEventListener('click',()=>copyText('#'+color,`已复制颜色 #${color}`));
+    list.append(item);
   });
 }
 function renderDashboardPresets(){
@@ -84,15 +134,16 @@ function renderDashboardPresets(){
     const item=items[i];if(!item)continue;
     const lighting=item.lighting;
     const card=document.createElement('button');card.type='button';card.className='dashboard-preset-tile';
+    if(lightingMatches(M.draft,lighting))card.classList.add('active');
     const ring=document.createElement('span');ring.className='system-template-ring';ring.style.setProperty('--template-palette',ringGradientFor(lighting.colors,Boolean(lighting.transition)));
     const title=document.createElement('strong');title.textContent=item.name||`用户预设 ${i+1}`;
     const meta=document.createElement('small');meta.textContent=`${labels[lighting.mode]||'光效'} · ${lighting.colors.length} 色`;
     card.append(ring,title,meta);
-    card.title='点击载入编辑器草稿，不会写入硬件';
+    card.title='点击预览到草稿，不会写入硬件';
     card.addEventListener('click',()=>{
-      if(M.dirty&&!confirm('覆盖当前未应用的草稿？不会修改硬件。'))return;
-      M.draft=editingDraft(lighting);M.dirty=true;createColorEditor();refreshDraft();
-      toast(`已将「${item.name}」载入草稿，点击应用到设备后才会写入`);
+      M.draft=editingDraft(lighting);M.dirty=M.live? !lightingMatches(M.draft,M.live):true;
+      createColorEditor();refreshDraft();
+      toast(`已预览「${item.name||`预设 ${i+1}`}」，点击应用到设备后生效`);
     });
     root.append(card);
   }
@@ -142,7 +193,6 @@ function ringGradientFor(colors, smooth=true){
   if(palette.length===1)return `conic-gradient(from -90deg, #${palette[0]} 0deg 360deg)`;
   const step=360/palette.length;
   if(smooth){
-    // Complete circle: blend last back into first for a seamless rotating gradient.
     const stops=palette.map((hex,i)=>`#${hex} ${(i*step).toFixed(3)}deg`);
     stops.push(`#${palette[0]} 360deg`);
     return `conic-gradient(from -90deg, ${stops.join(', ')})`;
@@ -152,7 +202,7 @@ function ringGradientFor(colors, smooth=true){
 }
 function applyHeroColor(state){
   if(!state)return;
-  document.documentElement.style.setProperty('--glow','#'+(state.colors?.[0]||'000000'));
+  document.documentElement.style.setProperty('--glow','#'+(state.colors?.[0]||'50DCFA'));
 }
 function previewLighting(state){
   const colors=state.colors?.length?state.colors:['000000'];
@@ -186,15 +236,12 @@ function refreshDraft(){
     $(`#${key}Input`).value=M.draft[key];
     $(`#${key}Value`).textContent=key==='cycle'?`${M.draft[key]} / 11`:`${M.draft[key]} / 10`;
   }
-  // OEM display = ceil(raw / 26), actual SET byte changes only if slider moves.
-  // This preserves existing precise 0..255 CLI/firmware brightness when editing colors.
   const level=M.draft.brightness===0?0:Math.min(10,Math.ceil(M.draft.brightness/26));
   $('#brightnessInput').value=level;
   $('#brightnessValue').textContent=`${level}/10 · 实际 ${M.draft.brightness}/255`;
   $('#transitionInput').checked=Boolean(M.draft.transition);
   $$('[data-direction]').forEach(el=>el.classList.toggle('active',Number(el.dataset.direction)===M.draft.direction));
   $('#previewModeText').textContent=(labels[M.draft.mode]||'未知')+'模式';
-  // Current DRAFT, never a live firmware claim.
   $('#previewSummaryMode').textContent=labels[M.draft.mode]||'未知';
   $('#previewSummaryCount').textContent=M.draft.colors.length+' 色';
   $('#previewSummaryBrightness').textContent=Math.round(M.draft.brightness/255*100)+'%';
@@ -203,23 +250,28 @@ function refreshDraft(){
   const conflict=M.dirty && M.live?.raw!==M.baselineRaw;
   const locked=advancedRgbLocked();
   const unsafeDraft=locked&&draftRequiresExperimental(M.draft);
+  const diffCols=draftDiffSummary();
+  const diffLabel=diffCols.length?`待写入改动：${diffCols.join(' · ')}`:'存在尚未写入固件的改动';
   $('#rgbSafetyNotice').hidden=!(locked || M.draft.speed!==2);
   $('#rgbSafetyNotice').textContent=locked ? '管理员已锁定自定义速度；仅允许速度 2。' : '原厂速度范围 0–10；仅速度 2 已实机验证。其他档位可能导致灯光停止输出，必要时需完整断电恢复。';
   $('#speedInput').disabled=locked;
   const hint=conflict?'设备已被其他操作修改，请放弃草稿后重新编辑':
     (unsafeDraft?'当前速度不是 2，默认锁定自定义速度；请恢复为速度 2 后再应用':
-    (M.dirty?'存在尚未写入固件的改动':'当前草稿与设备同步'));
-  $('#unsavedHint').textContent=hint;
+    (M.dirty?diffLabel:'当前草稿与设备同步'));
+  $('#unsavedHint').textContent=M.dirty&&!conflict&&!unsafeDraft?'存在未应用改动 · 点击上方按钮写入主板':hint;
   $('#unsavedHint').classList.toggle('dirty',M.dirty || conflict);
   $('#draftStateLabel').textContent=hint;
+  $('#draftStateLabel').classList.toggle('dirty',Boolean(M.dirty&&!conflict));
   $('#draftStateLabel').classList.toggle('conflict',Boolean(conflict));
   $('#applyLightingButton').disabled=!M.online||!M.live?.writable||M.busy||!M.dirty||conflict||unsafeDraft;
   $('#undoLightingButton').disabled=!M.online||!M.live?.writable||M.busy||!M.undoAvailable||M.dirty;
   $('#discardDraftButton').disabled=!M.dirty||M.busy;
   $('#inspectPacketButton').disabled=!M.online||M.busy||conflict;
   $('#addColorButton').disabled=M.draft.colors.length>=6||M.busy;
+  if($('#reverseColorsButton'))$('#reverseColorsButton').disabled=M.draft.colors.length<2||M.busy;
   previewLighting(M.draft);
   setDashboardRing(M.draft);
+  setSideRing(M.draft);
   renderDashboardPalette();
   const levelLabel=M.draft.brightness===0?0:Math.min(10,Math.ceil(M.draft.brightness/26));
   $('#dashBrightnessInput').value=levelLabel;
@@ -228,34 +280,42 @@ function refreshDraft(){
   $('#dashCycleLabel').textContent=`${M.draft.cycle} / 11`;
   $('#dashTransitionInput').checked=Boolean(M.draft.transition);
   $('#dashPaletteCount').textContent=`${M.draft.colors.length} 色`;
+  $('#heroColors').textContent=`${M.draft.colors.length} 色`;
   $('#dashModeSummary').textContent=(labels[M.draft.mode]||M.draft.mode)+'模式';
-  $('#dashboardDraftText').textContent=conflict?'设备状态已变更 · 请放弃草稿':unsafeDraft?'速度配置已锁定':M.dirty?'草稿待应用':'已同步';
+  $('#dashboardDraftText').textContent=conflict?'设备状态已变更 · 请放弃草稿':unsafeDraft?'速度配置已锁定':M.dirty?`待应用 (${diffCols.length||'已修改'})`:'已同步';
   $('#dashboardDraftText').classList.toggle('pending',M.dirty||conflict);
   $('#dashboardApplyButton').disabled=$('#applyLightingButton').disabled;
+  if($('#dashboardDiscardButton'))$('#dashboardDiscardButton').hidden=!(M.dirty||conflict)||M.busy;
   $('#dashBrightnessInput').disabled=!M.online||M.busy;
   $('#dashTransitionInput').disabled=!M.online||M.busy;
+  if($('#dashCycleNextButton'))$('#dashCycleNextButton').disabled=!M.online||M.busy;
+  updateAllRangeFills();
   renderDashboardPresets();
+  renderSystemTemplates();
 }
 function createColorEditor(){
   const list=$('#colorEditor');list.replaceChildren();
   if(!M.draft)return;
   M.draft.colors.forEach((hex,index)=>{
+    const card=document.createElement('div');card.className='color-stop-card';
     const row=document.createElement('div');row.className='color-row';
     const pick=document.createElement('input');pick.type='color';pick.value='#'+hex;pick.setAttribute('aria-label',`颜色 ${index+1}`);
     const code=document.createElement('input');code.type='text';code.value=hex;code.maxLength=7;code.autocomplete='off';code.spellcheck=false;
     code.setAttribute('aria-label',`颜色 ${index+1} 十六进制`);
     const label=document.createElement('span');label.className='color-label';label.textContent=`颜色 ${index+1}`;
     const spacer=document.createElement('span');spacer.className='spacer';
-    const up=document.createElement('button');up.className='icon-button';up.textContent='↑';up.title='前移颜色';up.disabled=index===0;
-    const down=document.createElement('button');down.className='icon-button';down.textContent='↓';down.title='后移颜色';down.disabled=index===M.draft.colors.length-1;
-    const remove=document.createElement('button');remove.className='icon-button';remove.textContent='×';remove.title='移除颜色';remove.disabled=M.draft.colors.length===1;
+    const up=document.createElement('button');up.type='button';up.className='icon-button';up.textContent='↑';up.title='前移颜色';up.disabled=index===0;
+    const down=document.createElement('button');down.type='button';down.className='icon-button';down.textContent='↓';down.title='后移颜色';down.disabled=index===M.draft.colors.length-1;
+    const remove=document.createElement('button');remove.type='button';remove.className='icon-button';remove.textContent='×';remove.title='移除颜色';remove.disabled=M.draft.colors.length===1;
     const move=(shift)=>{const next=index+shift;[M.draft.colors[index],M.draft.colors[next]]=[M.draft.colors[next],M.draft.colors[index]];M.dirty=true;createColorEditor();refreshDraft();};
     up.addEventListener('click',()=>move(-1));down.addEventListener('click',()=>move(1));
     remove.addEventListener('click',()=>{M.draft.colors.splice(index,1);M.dirty=true;createColorEditor();refreshDraft();});
-    row.append(pick,label,code,spacer,up,down,remove);list.append(row);
+    row.append(pick,label,code,spacer,up,down,remove);
+
     const details=document.createElement('details');details.className='hsv-panel';
     const summary=document.createElement('summary');summary.textContent=`颜色 ${index+1} · RGB / HSV 数值微调`;
     details.append(summary);
+    const cols=document.createElement('div');cols.className='hsv-columns';
     const groups={};
     function updateColor(newHex, source){
       M.draft.colors[index]=newHex;
@@ -265,20 +325,22 @@ function createColorEditor(){
       const hsv=rgbToHsv(newHex);
       for(const kind of ['rgb','hsv']){
         if(kind===source)continue;
-        groups[kind].forEach((pair,i)=>{pair.range.value=(kind==='rgb'?rgb:hsv)[i];pair.number.value=pair.range.value;});
+        groups[kind].forEach((pair,i)=>{pair.range.value=(kind==='rgb'?rgb:hsv)[i];pair.number.value=pair.range.value;setRangeFill(pair.range);});
       }
       M.dirty=true;refreshDraft();
     }
     for(const [kind,names,limits,values] of [
       ['rgb',['R 红','G 绿','B 蓝'],[255,255,255],[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16))],
       ['hsv',['H 色相','S 饱和度','V 明度'],[360,100,100],rgbToHsv(hex)]]){
-      const title=document.createElement('div');title.className='color-channel-title';title.textContent=kind.toUpperCase()+' 数值编辑';details.append(title);
+      const col=document.createElement('div');
+      const title=document.createElement('div');title.className='color-channel-title';title.textContent=kind.toUpperCase()+' 数值编辑';col.append(title);
       groups[kind]=[];
       names.forEach((name,channel)=>{
         const group=document.createElement('div');group.className='hsv-channel';
         const labelEl=document.createElement('label');labelEl.textContent=name;
         const range=document.createElement('input');range.type='range';range.min='0';range.max=String(limits[channel]);range.step='1';range.value=values[channel];
         range.setAttribute('aria-label',`颜色 ${index+1} ${name} 滑块`);
+        setRangeFill(range);
         const num=document.createElement('input');num.type='number';num.min='0';num.max=String(limits[channel]);num.step='1';num.value=values[channel];
         num.setAttribute('aria-label',`颜色 ${index+1} ${name} 数值`);
         groups[kind].push({range,number:num});
@@ -287,23 +349,26 @@ function createColorEditor(){
           if(!Number.isInteger(n)||n<0||n>limits[channel]){
             toast(`${name} 只能输入 0–${limits[channel]} 的整数`,true);num.value=range.value;return;
           }
-          range.value=String(n);num.value=String(n);
+          range.value=String(n);num.value=String(n);setRangeFill(range);
           const channelVals=groups[kind].map(x=>Number(x.range.value));
           const newHex=kind==='rgb'?channelVals.map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join(''):hsvToRgb(...channelVals);
           updateColor(newHex,kind);
         };
         range.addEventListener('input',()=>process(range.value));
         num.addEventListener('change',()=>process(num.value));
-        group.append(labelEl,range,num);details.append(group);
+        group.append(labelEl,range,num);col.append(group);
       });
+      cols.append(col);
     }
+    details.append(cols);
     pick.addEventListener('input',()=>updateColor(pick.value.slice(1).toUpperCase(),null));
     code.addEventListener('change',()=>{
       const c=validateColor(code.value.replace(/^#/,''));
       if(!c){toast('请输入 6 位 RGB 十六进制颜色',true);code.value=M.draft.colors[index];return;}
       updateColor(c,null);
     });
-    list.append(details);
+    card.append(row,details);
+    list.append(card);
   });
 }
 
@@ -322,10 +387,9 @@ function displayStatus(state){
   $('#heroColors').textContent=String(state.color_count)+' 色';
   $('#dashBrightnessBar').style.width=(state.brightness/255*100).toFixed(1)+'%';
   $('#dashUpdated').textContent='同步 '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  $('#platformBadge').textContent=state.platform_writable?'控制可用':'固件只读';
+  $('#platformBadge').textContent=state.platform_writable?'控制可用':M.demo?'演示只读':'固件只读';
   $('#platformBadge').classList.toggle('unlocked',state.platform_writable);
   $$('[data-button-level]').forEach(btn=>btn.disabled=!state.platform_writable);
-  // Quiet/Balance are immediately available; Turbo still requires OEM AC checks.
   if(!state.platform_writable)$$('[data-profile]').forEach(btn=>btn.disabled=true);
 }
 async function loadStatus(){
@@ -337,15 +401,21 @@ function renderPresets(){
   M.presets.forEach((item,i)=>{
     const slot=i+1;
     const el=document.createElement('div');el.className='preset-item';
+    if(item && lightingMatches(M.draft,item.lighting))el.classList.add('active');
     const summary=document.createElement('div');summary.className='preset-summary';
-    const dot=document.createElement('i');dot.className='preset-dot';
-    if(item?.lighting?.colors?.[0])dot.style.background='#'+item.lighting.colors[0];
+    if(item?.lighting?.colors?.length){
+      const ring=document.createElement('i');ring.className='system-template-ring mini';
+      ring.style.setProperty('--template-palette',ringGradientFor(item.lighting.colors,Boolean(item.lighting.transition)));
+      summary.append(ring);
+    }else{
+      const dot=document.createElement('i');dot.className='preset-dot';summary.append(dot);
+    }
     const title=document.createElement('div');title.className='preset-text';
     const strong=document.createElement('strong');strong.textContent=item?.name||`空预设 ${slot}`;
-    const sub=document.createElement('small');sub.textContent=item?`${labels[item.lighting.mode]||'光效'} · ${item.lighting.colors.length} 色`:'尚未保存';
-    title.append(strong,sub);summary.append(dot,title);
+    const sub=document.createElement('small');sub.textContent=item?`${labels[item.lighting.mode]||'光效'} · ${item.lighting.colors.length} 色 · 亮度 ${Math.round(item.lighting.brightness/255*100)}%`:'尚未保存';
+    title.append(strong,sub);summary.append(title);
     const controls=document.createElement('div');controls.className='preset-buttons';
-    function btn(label,disabled,fn){const b=document.createElement('button');b.textContent=label;b.disabled=disabled;b.addEventListener('click',fn);controls.append(b);}
+    function btn(label,disabled,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;b.addEventListener('click',fn);controls.append(b);}
     btn('保存草稿',!M.draft,()=>savePreset(slot));
     btn('载入编辑器',!item,()=>loadPreset(slot));
     btn('立即应用',!item||!M.live?.writable,()=>applyPreset(slot));
@@ -355,34 +425,36 @@ function renderPresets(){
   renderDashboardPresets();
 }
 function renderSystemTemplates(){
-  const list=$('#systemTemplateList');list.replaceChildren();
+  const list=$('#systemTemplateList');if(!list)return;
+  list.replaceChildren();
   if(!M.templates.length){list.textContent='系统模板暂不可用';return;}
   for(const tpl of M.templates){
     const el=document.createElement('div');el.className='preset-item system-template-item';
+    if(lightingMatches(M.draft,tpl.lighting))el.classList.add('active');
     const summary=document.createElement('div');summary.className='preset-summary';
     const icon=document.createElement('i');icon.className='system-template-ring';
     icon.style.setProperty('--template-palette',ringGradientFor(tpl.lighting.colors,Boolean(tpl.lighting.transition)));
     const title=document.createElement('div');title.className='preset-text';
     const name=document.createElement('strong');name.textContent=tpl.name;
-    const meta=document.createElement('small');meta.textContent=`${labels[tpl.lighting.mode]} · ${tpl.lighting.colors.length} 色 · 速度 ${tpl.lighting.speed}`;
+    const pct=Math.round(tpl.lighting.brightness/255*100);
+    const meta=document.createElement('small');meta.textContent=`${labels[tpl.lighting.mode]} · ${tpl.lighting.colors.length} 色 · ${pct}%`;
     title.append(name,meta);summary.append(icon,title);
     const controls=document.createElement('div');controls.className='preset-buttons';
-    const load=document.createElement('button');load.textContent='载入编辑器';
+    const load=document.createElement('button');load.type='button';load.textContent='载入编辑器';
     load.addEventListener('click',()=>{
       if(M.dirty&&!confirm('覆盖当前未应用的草稿？不会修改硬件。'))return;
       M.draft=editingDraft(tpl.lighting);M.dirty=true;
       createColorEditor();refreshDraft();selectTab('lighting');
       toast(`已载入系统模板「${tpl.name}」，暂未写入硬件`);
     });
-    const apply=document.createElement('button');apply.textContent='立即应用';
+    const apply=document.createElement('button');apply.type='button';apply.textContent='立即应用';
     apply.disabled=!M.live?.writable;
     apply.addEventListener('click',()=>applySystemTemplate(tpl));
     controls.append(load,apply);el.append(summary,controls);list.append(el);
   }
-  renderDashboardPresets();
 }
 async function loadSystemTemplates(){
-  try{M.templates=(await api('/api/templates')).templates;renderSystemTemplates();}
+  try{M.templates=(await api('/api/templates')).templates;renderSystemTemplates();renderDashboardPresets();}
   catch(e){$('#systemTemplateList').textContent='系统模板加载失败';toast(e.message,true);}
 }
 async function applySystemTemplate(tpl){
@@ -488,10 +560,21 @@ async function inspectPacket(){
   }catch(e){toast('数据包预检失败：'+e.message,true);}
 }
 
+function dialColorFor(percent){
+  if(!Number.isFinite(percent))return 'var(--cyan)';
+  if(percent>=85)return 'var(--danger)';
+  if(percent>=70)return 'var(--amber)';
+  return 'var(--cyan)';
+}
+function tempTier(celsius){
+  if(!Number.isFinite(celsius))return 'cool';
+  if(celsius>=75)return 'hot';
+  if(celsius>=60)return 'warm';
+  if(celsius>=45)return 'normal';
+  return 'cool';
+}
 function setGauge(name, percent, detail){
   const num=$(`#${name}Metric`), bar=$(`#${name}Bar`), desc=$(`#${name}Detail`);
-  // Optional metrics can be absent from the current template; do not abort
-  // the rest of the host-information panel when a gauge is not rendered.
   if(!num || !bar || !desc)return;
   num.textContent=Number.isFinite(percent)?String(Math.round(percent*10)/10):'—';
   bar.style.width=Number.isFinite(percent)?`${Math.max(0,Math.min(100,percent))}%`:'0%';
@@ -518,19 +601,21 @@ function renderSystem(data){
     ['GPU 设备',data.gpu?.devices?.map(x=>x.device+': '+(x.driver||'无驱动')).join(' / ')||'Linux 未识别 / 已直通'],
     ['物理网卡',data.network?.interfaces?.map(x=>x.interface).join(' / ')||'无']];
   const inf=$('#systemInfo');inf.replaceChildren();
-  for(const [label,value] of items){const box=document.createElement('div');box.className='info-item';const small=document.createElement('small');small.textContent=label;const strong=document.createElement('strong');strong.textContent=value||'—';box.append(small,strong);inf.append(box);}
-  // The UI groups recognized Linux sensors; raw hwmon keys remain available
-  // in the browser tooltip for diagnostics, not as the primary label.
+  for(const [label,value] of items){const box=document.createElement('div');box.className='info-item';const small=document.createElement('small');small.textContent=label;const strong=document.createElement('strong');strong.textContent=value||'—';strong.title=value||'';box.append(small,strong);inf.append(box);}
+
   const sensors=$('#sensorList');sensors.replaceChildren();
   const temperatureItems=(data.temperatures||[]).map(x=>({
     label:x.label||x.name||'硬件温度',
     detail:x.detail||x.source||x.name||'Linux hwmon',
     origin:`原始传感器：${x.source||'hwmon'} / ${x.name||'未知'} (${x.sensor_key||'未提供'})`,
-    category:x.category||'other',value:Number.isFinite(x.celsius)?`${x.celsius.toFixed(1)} °C`:'—',
+    category:x.category||'other',
+    celsius:x.celsius,
+    value:Number.isFinite(x.celsius)?`${x.celsius.toFixed(1)} °C`:'—',
   }));
   const fanItems=(data.fans||[]).map(x=>({
     label:'其他风扇转速',detail:`Linux hwmon · ${x.source||x.name||'未知'}`,
     origin:`原始传感器：${x.name||'未知'}`,category:'other',
+    celsius:null,
     value:Number.isFinite(x.rpm)?`${x.rpm} RPM`:'—',
   }));
   const sensorGroups=[
@@ -544,11 +629,16 @@ function renderSystem(data){
     const grid=document.createElement('div');grid.className='sensor-group-grid';
     for(const sensor of group.items.slice(0,24)){
       const el=document.createElement('div');el.className='sensor';
+      if(Number.isFinite(sensor.celsius))el.dataset.tempTier=tempTier(sensor.celsius);
       el.title=`${sensor.detail}\n${sensor.origin}\n物理位置以设备硬件布局为准`;
       const small=document.createElement('small');small.className='sensor-label';small.textContent=sensor.label;
       const strong=document.createElement('strong');strong.textContent=sensor.value;
+      const bar=document.createElement('div');bar.className='sensor-bar';
+      const fill=document.createElement('i');
+      fill.style.width=Number.isFinite(sensor.celsius)?`${Math.max(4,Math.min(100,sensor.celsius))}%`:'0%';
+      bar.append(fill);
       const detail=document.createElement('span');detail.className='sensor-detail';detail.textContent=sensor.detail;
-      el.append(small,strong,detail);grid.append(el);
+      el.append(small,strong,bar,detail);grid.append(el);
     }
     section.append(heading,grid);sensors.append(section);
   }
@@ -557,7 +647,11 @@ function renderSystem(data){
   const fields=[['主机名称',data.host],['设备型号',data.dmi?.product_name],['主板',data.dmi?.board_name],['BIOS',data.dmi?.bios_version],['Linux 内核',data.kernel],['CPU',data.cpu?.model]];
   for(const [name,value] of fields){const row=document.createElement('div');row.className='dashboard-host-row';const key=document.createElement('span');key.textContent=name;const val=document.createElement('b');val.textContent=value||'—';val.title=value||'暂无数据';row.append(key,val);host.append(row);}
   for(const [key,val] of [['Cpu',data.cpu?.percent],['Mem',data.memory?.percent],['Disk',data.disk?.percent]]){
-    const dial=$('#dash'+key+'Dial');if(dial)dial.style.setProperty('--usage',Number.isFinite(val)?String(Math.min(100,Math.max(0,val))):'0');
+    const dial=$('#dash'+key+'Dial');
+    if(dial){
+      dial.style.setProperty('--usage',Number.isFinite(val)?String(Math.min(100,Math.max(0,val))):'0');
+      dial.style.setProperty('--dial-color',dialColorFor(val));
+    }
   }
 }
 async function loadSystem(){
@@ -570,12 +664,21 @@ async function loadSystem(){
   }
 }
 const fanSamples={main:[],small:[]}; // 30 samples * 2s = last minute
-function fanTrend(id,values){
-  const poly=$(id);
+function fanTrend(polyId,areaId,values){
+  const poly=$(polyId), area=$(areaId);
   if(!poly)return;
-  if(values.length<2){poly.setAttribute('points','');return;}
+  if(values.length<2){
+    poly.setAttribute('points','');
+    if(area)area.setAttribute('points','');
+    return;
+  }
   const min=Math.min(...values),max=Math.max(...values),range=Math.max(250,max-min);
-  poly.setAttribute('points',values.map((v,i)=>`${(i*239/(29)).toFixed(2)},${(51-(v-min)/range*46).toFixed(2)}`).join(' '));
+  const coords=values.map((v,i)=>`${(i*239/29).toFixed(2)},${(51-(v-min)/range*46).toFixed(2)}`);
+  poly.setAttribute('points',coords.join(' '));
+  if(area){
+    const lastX=((values.length-1)*239/29).toFixed(2);
+    area.setAttribute('points',`0,54 ${coords.join(' ')} ${lastX},54`);
+  }
 }
 function renderFans(data){
   const present=Boolean(data&&data.available);
@@ -589,8 +692,17 @@ function renderFans(data){
       if(Number.isFinite(v)){
         fanSamples[k].push(v);
         if(fanSamples[k].length>30)fanSamples[k].shift();
-        fanTrend(k==='main'?'#mainFanSpark':'#smallFanSpark',fanSamples[k]);
-        fanTrend(k==='main'?'#dashMainFanSpark':'#dashSmallFanSpark',fanSamples[k]);
+        fanTrend(k==='main'?'#mainFanSpark':'#smallFanSpark',k==='main'?'#mainFanArea':'#smallFanArea',fanSamples[k]);
+        fanTrend(k==='main'?'#dashMainFanSpark':'#dashSmallFanSpark',k==='main'?'#dashMainFanArea':'#dashSmallFanArea',fanSamples[k]);
+        const lo=Math.min(...fanSamples[k]), hi=Math.max(...fanSamples[k]);
+        const txt=fanSamples[k].length>1?`${lo}–${hi}`:`${v}`;
+        if(k==='main'){
+          if($('#dashMainFanRange'))$('#dashMainFanRange').textContent=txt;
+          if($('#mainFanRangeBadge'))$('#mainFanRangeBadge').textContent=`区间 ${txt} RPM`;
+        }else{
+          if($('#dashSmallFanRange'))$('#dashSmallFanRange').textContent=txt;
+          if($('#smallFanRangeBadge'))$('#smallFanRangeBadge').textContent=`区间 ${txt} RPM`;
+        }
       }
     }
   }
@@ -609,8 +721,6 @@ async function loadFans(){
   catch(e){renderFans({available:false,source:'unavailable',note:e.message});}
   finally{fanReading=false;}
 }
-// Mirrors the Windows OEM NeverTips preference. This is a browser-only UI preference,
-// never an override of the firmware or Linux AC-power precondition.
 const TURBO_PROMPT_KEY='metacube-turbo-never-tips';
 function turboPromptSuppressed(){
   try{
@@ -625,7 +735,7 @@ function setTurboPromptSuppressed(suppressed, syncServer=true){
   try{
     if(flag)localStorage.setItem(TURBO_PROMPT_KEY,'1');
     else localStorage.removeItem(TURBO_PROMPT_KEY);
-  }catch(_){/* Browser storage disabled: keep OEM confirmation on next attempt. */}
+  }catch(_){}
   if($('#turboSkipConfirm'))$('#turboSkipConfirm').checked=flag;
   if($('#cfgTurboNeverTips'))$('#cfgTurboNeverTips').checked=flag;
   if(M.settings?.settings)M.settings.settings.turbo_never_tips=flag;
@@ -713,15 +823,25 @@ async function probeOem(){
   try{
     const items=(await api('/api/oem')).functions;renderOem(items);
     const container=$('#oemList');container.replaceChildren();
+    let okCount=0, offCount=0;
     for(const [key,v] of Object.entries(items)){
       const row=document.createElement('div');row.className='diag-item';
+      const left=document.createElement('div');left.className='diag-item-key';
+      const dot=document.createElement('i');dot.className='diag-dot'+(v.unsupported?' off':'');
       const n=document.createElement('span');n.textContent=oemNames[key]||key;
+      left.append(dot,n);
+      if(oemCmds[key]){const cmd=document.createElement('code');cmd.className='diag-cmd';cmd.textContent=oemCmds[key];left.append(cmd);}
       const val=document.createElement('strong');
-      if(v.unsupported){val.textContent='不可用';val.className='unsupported';val.title=v.reason;}
-      else if(key==='fans_rpm')val.textContent=`CPU ${v.cpu} / GPU ${v.gpu} RPM`;
-      else val.textContent=`${v.label||v.value} (${v.value})`;
-      row.append(n,val);container.append(row);
+      if(v.unsupported){offCount++;val.textContent='不可用';val.className='unsupported';val.title=v.reason||'ACPI/固件未实现';}
+      else{okCount++;if(key==='fans_rpm')val.textContent=`CPU ${v.cpu} / GPU ${v.gpu} RPM`;else val.textContent=`${v.label||v.value} (${v.value})`;}
+      row.append(left,val);container.append(row);
     }
+    const bar=$('#diagSummaryBar');
+    if(bar){
+      bar.hidden=false;
+      bar.innerHTML=`<span>已探测通道：<strong>${okCount+offCount} 项</strong></span><span>可用：<strong>${okCount} 项</strong></span><span>不可用 / 未实现：<strong>${offCount} 项</strong></span><span>WMI 状态：<strong>${M.online?'已连接':'未连接'}</strong></span>`;
+    }
+    if($('#copyDiagButton'))$('#copyDiagButton').hidden=false;
     toast('原厂 WMI 只读检测完成');
   }catch(e){toast(e.message,true);}finally{button.disabled=false;button.textContent='重新检测 ↗';}
 }
@@ -733,7 +853,6 @@ async function setPlatform(control,value){
       if(profileStatus.power?.ac_online!==true){toast('原厂限制：必须检测到交流电源在线，才能使用狂暴模式',true);return;}
       if(!(await confirmTurboMode()))return;
     }
-    // Quiet, Balanced and Button Light Brightness are direct controls in the OEM GUI.
   }
   try{
     await api('/api/platform','POST',{control,value});
@@ -760,6 +879,7 @@ function renderSettings(payload){
     $('#cfgRestartBadge').textContent=rt.restart_required?'已修改 · 重启服务后生效':'与当前运行一致';
     $('#cfgRestartBadge').classList.toggle('pending',Boolean(rt.restart_required));
   }
+  if($('#cfgRestartCmdBox'))$('#cfgRestartCmdBox').classList.toggle('highlight',Boolean(rt.restart_required));
   const kBadge=$('#cfgKernelStatus');
   if(kBadge){
     if(rt.demo){kBadge.textContent='演示模式';kBadge.classList.add('unlocked');}
@@ -773,17 +893,21 @@ function renderSettings(payload){
     if(boot.exists&&boot.lighting){
       const l=boot.lighting;
       bStatus.textContent='已保存';
+      const ring=document.createElement('i');ring.className='system-template-ring';
+      ring.style.setProperty('--template-palette',ringGradientFor(l.colors,Boolean(l.transition)));
+      const content=document.createElement('div');content.className='boot-summary-content';
       const head=document.createElement('div');head.className='boot-summary-line';
       const btnText=boot.button_brightness!==null&&boot.button_brightness!==undefined?` · 按键灯 ${boot.button_brightness} 级`:'';
       head.textContent=`${labels[l.mode]||l.mode} · 亮度 ${l.brightness}/255 · 速度 ${l.speed}${btnText}`;
       const swatches=document.createElement('div');swatches.className='history-swatches';
       for(const hex of (l.colors||[])){
-        const s=document.createElement('span');s.style.background='#'+hex;s.title='#'+hex;swatches.append(s);
+        const sw=document.createElement('span');sw.style.background='#'+hex;sw.title='#'+hex;swatches.append(sw);
       }
-      bSum.append(head,swatches);
+      content.append(head,swatches);
       if(boot.path){
-        const p=document.createElement('small');p.textContent=boot.path;bSum.append(p);
+        const p=document.createElement('small');p.textContent=boot.path;content.append(p);
       }
+      bSum.append(ring,content);
       if($('#applyBootConfigButton'))$('#applyBootConfigButton').disabled=!M.live?.writable;
     }else{
       bStatus.textContent='未保存';
@@ -864,6 +988,9 @@ function renderHistory(entries){
   for(const item of M.history){
     const l=item.lighting||{};
     const row=document.createElement('div');row.className='history-row';
+    const main=document.createElement('div');main.className='history-row-main';
+    const ring=document.createElement('i');ring.className='system-template-ring mini';
+    ring.style.setProperty('--template-palette',ringGradientFor(l.colors||[],Boolean(l.transition)));
     const meta=document.createElement('div');meta.className='history-meta';
     const title=document.createElement('strong');
     const dt=item.created_at?new Date(item.created_at).toLocaleString('zh-CN',{hour12:false}):'未知时间';
@@ -874,10 +1001,19 @@ function renderHistory(entries){
       const s=document.createElement('span');s.style.background='#'+hex;s.title='#'+hex;swatches.append(s);
     }
     meta.append(title,sub,swatches);
+    main.append(ring,meta);
+    const actions=document.createElement('div');actions.className='history-row-actions';
+    const previewBtn=document.createElement('button');previewBtn.type='button';previewBtn.className='outline-button small';previewBtn.textContent='载入草稿';
+    previewBtn.addEventListener('click',()=>{
+      M.draft=editingDraft(l);M.dirty=M.live? !lightingMatches(M.draft,M.live):true;
+      createColorEditor();refreshDraft();selectTab('lighting');
+      toast(`已将备份 #${item.index} 载入编辑器草稿，暂未写入硬件`);
+    });
     const btn=document.createElement('button');btn.type='button';btn.className='outline-button small';btn.textContent='恢复';
     btn.disabled=!M.live?.writable||M.busy;
     btn.addEventListener('click',()=>restoreHistory(item.index));
-    row.append(meta,btn);root.append(row);
+    actions.append(previewBtn,btn);
+    row.append(main,actions);root.append(row);
   }
 }
 async function loadHistory(){
@@ -917,6 +1053,8 @@ function bind(){
   $('#dashTransitionInput').addEventListener('change',event=>{
     if(!M.draft)return;M.draft.transition=event.target.checked?1:0;M.dirty=true;refreshDraft();
   });
+  $('#dashCycleNextButton')?.addEventListener('click',()=>{if(!M.draft)return;M.draft.cycle=(M.draft.cycle+1)%12;M.dirty=true;refreshDraft();});
+  $('#dashboardDiscardButton')?.addEventListener('click',()=>{discardDraft();toast('已还原为当前固件配置');});
   $('#dashboardApplyButton').addEventListener('click',applyLighting);
   $$('[data-dashboard-presets]').forEach(button=>button.addEventListener('click',()=>{
     M.presetView=button.dataset.dashboardPresets;renderDashboardPresets();
@@ -930,6 +1068,7 @@ function bind(){
   for(const key of ['speed','cycle'])$('#'+key+'Input').addEventListener('input',event=>{if(!M.draft)return;M.draft[key]=Number(event.target.value);M.dirty=true;refreshDraft();});
   $('#transitionInput').addEventListener('change',e=>{if(!M.draft)return;M.draft.transition=e.target.checked?1:0;M.dirty=true;refreshDraft();});
   $('#addColorButton').addEventListener('click',()=>{if(!M.draft||M.draft.colors.length>=6)return;M.draft.colors.push('FFFFFF');M.dirty=true;createColorEditor();refreshDraft();});
+  $('#reverseColorsButton')?.addEventListener('click',()=>{if(!M.draft||M.draft.colors.length<2)return;M.draft.colors.reverse();M.dirty=true;createColorEditor();refreshDraft();});
   $$('[data-quick-color]').forEach(el=>el.addEventListener('click',()=>{if(!M.draft)return;M.draft.colors[0]=el.dataset.quickColor;M.dirty=true;createColorEditor();refreshDraft();}));
   $('#applyLightingButton').addEventListener('click',applyLighting);
   $('#discardDraftButton').addEventListener('click',()=>{if(M.dirty&&confirm('放弃尚未应用的 RGB 编辑内容？'))discardDraft();});
@@ -937,7 +1076,7 @@ function bind(){
   $('#inspectPacketButton').addEventListener('click',inspectPacket);
   $('#closePacketButton').addEventListener('click',()=>{$('#packetCard').hidden=true;});
   $('#nextCycleButton').addEventListener('click',()=>{if(!M.draft)return;M.draft.cycle=(M.draft.cycle+1)%12;M.dirty=true;refreshDraft();});
-  // Dedicated lighting page preset hub; toggles only presentation, never device state.
+  document.addEventListener('keydown',evt=>{if(evt.key==='Escape'&&$('#packetCard')&&!$('#packetCard').hidden)$('#packetCard').hidden=true;});
   $$('[data-lighting-presets]').forEach(button=>button.addEventListener('click',()=>{
     const tab=button.dataset.lightingPresets;
     $$('[data-lighting-presets]').forEach(el=>{
@@ -961,16 +1100,19 @@ function bind(){
   $('#cfgTurboNeverTips')?.addEventListener('change',e=>setTurboPromptSuppressed(e.target.checked));
   $('#saveWebConfigButton')?.addEventListener('click',saveWebConfig);
   $('#resetSettingsButton')?.addEventListener('click',resetSettings);
+  $('#copyRestartCmdButton')?.addEventListener('click',()=>copyText('sudo systemctl restart metacube-rgb-web','已复制重启命令'));
   $('#saveBootConfigButton')?.addEventListener('click',saveBootConfig);
   $('#applyBootConfigButton')?.addEventListener('click',applyBootConfig);
   $('#refreshHistoryButton')?.addEventListener('click',loadHistory);
   $('#probeOemButton').addEventListener('click',probeOem);
+  $('#copyDiagButton')?.addEventListener('click',()=>{if(M.oem)copyText(JSON.stringify(M.oem,null,2),'已复制 WMI 诊断 JSON');});
   $$('[data-profile]').forEach(el=>el.addEventListener('click',()=>setPlatform('system_mode',Number(el.dataset.profile))));
   $$('[data-button-level]').forEach(el=>el.addEventListener('click',()=>setPlatform('button_brightness',Number(el.dataset.buttonLevel))));
   $$('[data-profile],[data-button-level]').forEach(el=>el.disabled=true);
   $('#applyLightingButton').disabled=true;
   $('#undoLightingButton').disabled=true;
   $('#addColorButton').disabled=true;
+  updateAllRangeFills();
   renderPresets();
   renderSystemTemplates();
 }

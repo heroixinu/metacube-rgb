@@ -594,9 +594,12 @@ class Presets:
         self.path = Path(path)
 
     @classmethod
-    def validate_slots(cls, slots: Any, allow_legacy_speed=False) -> list:
-        if not isinstance(slots, list) or len(slots) != 5:
-            raise MetaCubeError('Exactly 5 preset slots are required')
+    def validate_slots(cls, slots: Any, allow_legacy_speed=False, exact_count: int | None = 5) -> list:
+        if exact_count is not None:
+            if not isinstance(slots, list) or len(slots) != exact_count:
+                raise MetaCubeError(f'Exactly {exact_count} preset slots are required')
+        elif not isinstance(slots, list) or not (1 <= len(slots) <= 24):
+            raise MetaCubeError('System template catalog must contain 1..24 entries')
         verified = []
         for i, slot in enumerate(slots, 1):
             if slot is None:
